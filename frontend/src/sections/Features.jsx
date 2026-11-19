@@ -25,13 +25,14 @@ function Features({ t }) {
       <SectionTitle title={t.about} />
 
       <div className="features-grid">
-        {features.map((feature, index) => (
+        {features.map((feature) => (
           <Card
-            key={index}
+            key={feature.title}
             className="feature-card"
             icon={feature.icon}
             title={feature.title}
             description={feature.description}
+            variant="feature"
           />
         ))}
       </div>

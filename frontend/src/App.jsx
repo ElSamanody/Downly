@@ -157,7 +157,6 @@ function App() {
     <div className={`app ${theme}`} dir={isArabic ? "rtl" : "ltr"}>
       <Navbar
         t={t}
-        language={language}
         setLanguage={setLanguage}
         theme={theme}
         setTheme={setTheme}
@@ -167,7 +166,6 @@ function App() {
       <main>
         <Hero
           t={t}
-          isArabic={isArabic}
           url={url}
           setUrl={setUrl}
           status={status}

@@ -36,6 +36,7 @@ function HowItWork({ t }) {
             icon={step.icon}
             title={step.title}
             description={step.description}
+            variant="step"
           />
         ))}
       </div>
