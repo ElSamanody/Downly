@@ -1,0 +1,48 @@
+
+require("dotenv").config();
+
+const express = require("express");
+const cors = require("cors");
+const { rateLimit } = require("express-rate-limit");
+
+const analyzeRoutes = require("./routes/analyzeRoutes");
+
+const app = express();
+const PORT = process.env.PORT || 5000;
+
+// CORS configuration
+app.use(
+  cors({
+    origin: "http://localhost:5173",
+  })
+);
+
+// Request body limit
+app.use(express.json({ limit: "10kb" }));
+
+// Rate limiter for analyze endpoint
+const analyzeLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 100,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: "Too many requests. Please try again later.",
+  },
+});
+
+// Health check
+app.get("/api/health", (req, res) => {
+  res.status(200).json({
+    success: true,
+    message: "Downly API is running",
+  });
+});
+
+// Analyze endpoint with rate limiting
+app.use("/api/analyze", analyzeLimiter, analyzeRoutes);
+
+app.listen(PORT, () => {
+  console.log(`Downly API is running on http://localhost:${PORT}`);
+});
