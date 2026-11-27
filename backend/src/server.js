@@ -6,14 +6,17 @@ const cors = require("cors");
 const { rateLimit } = require("express-rate-limit");
 
 const analyzeRoutes = require("./routes/analyzeRoutes");
+const mediaRoutes = require("./routes/mediaRoutes");
+const { resolveFrontendOrigin } = require("./utils/corsOrigin");
+const { parsePort, requireWorkerToken, resolveApiHost } = require("./utils/localConfig");
 
 const app = express();
-const PORT = process.env.PORT || 5000;
+const FRONTEND_ORIGIN = resolveFrontendOrigin();
 
 // CORS configuration
 app.use(
   cors({
-    origin: "http://localhost:5173",
+    origin: FRONTEND_ORIGIN,
   })
 );
 
@@ -42,7 +45,20 @@ app.get("/api/health", (req, res) => {
 
 // Analyze endpoint with rate limiting
 app.use("/api/analyze", analyzeLimiter, analyzeRoutes);
+app.use("/api/media/jobs", mediaRoutes);
 
-app.listen(PORT, () => {
-  console.log(`Downly API is running on http://localhost:${PORT}`);
-});
+function startServer() {
+  const port = parsePort(process.env.PORT, "PORT", 5000);
+  const host = resolveApiHost();
+  requireWorkerToken(process.env.WORKER_AUTH_TOKEN);
+  return app.listen(port, host, () => {
+    console.log(`Downly API is running on http://${host}:${port}`);
+  });
+}
+
+if (require.main === module) {
+  startServer();
+}
+
+module.exports = app;
+module.exports.startServer = startServer;

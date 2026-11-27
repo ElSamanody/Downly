@@ -7,15 +7,41 @@ import Features from "./sections/Features";
 import HowItWork from "./sections/HowItWork";
 import FAQ from "./sections/FAQ";
 import Footer from "./components/Footer";
+import { useMediaAnalysis } from "./hooks/useMediaAnalysis";
+import { useMediaJob } from "./hooks/useMediaJob";
 
 function App() {
   const [url, setUrl] = useState("");
-  const [status, setStatus] = useState("");
-  const [platform, setPlatform] = useState("");
+  const [mode, setMode] = useState("video");
+  const [selectedFormatKey, setSelectedFormatKey] = useState("");
   const [theme, setTheme] = useState("dark");
   const [language, setLanguage] = useState("en");
+  const {
+    analysis,
+    status: analysisStatus,
+    error: analysisError,
+    analyze,
+    reset: clearAnalysis,
+  } = useMediaAnalysis();
+  const {
+    job,
+    status,
+    stage,
+    progress,
+    error,
+    isSubmitting,
+    isPolling,
+    isPollingStopped,
+    startJob,
+    reset,
+  } = useMediaJob();
 
   const isArabic = language === "ar";
+
+  function resetAnalysis() {
+    clearAnalysis();
+    setSelectedFormatKey("");
+  }
 
   const content = {
     en: {
@@ -30,8 +56,42 @@ function App() {
         "One link is all you need. Paste your video URL and let Downly handle the rest.",
 
       placeholder: "Paste your video link here...",
-      analyze: "Analyze Video",
+      analyze: "Analyze video",
       analyzing: "Analyzing...",
+      analysisLoading: "Analyzing video and available formats...",
+      analysisFailure: "Video analysis failed. Please try again.",
+      analysisUnavailable:
+        "Analysis and downloads are disabled until secure outbound restrictions are configured.",
+      modeLabel: "Output type",
+      video: "Video",
+      audio: "Audio",
+      formatLabel: "Available formats",
+      noFormats: "No supported options are available for this mode.",
+      duration: "Duration",
+      download: "Start Download",
+      downloading: "Starting...",
+      downloadSelected: "Download selected file",
+      outputLabel: "Choose video or audio",
+      original: "Original",
+      mp3: "MP3",
+      processingTitle: "Processing",
+      processingStatus: "Current status",
+      queued: "Queued",
+      downloadingStatus: "Downloading",
+      probing: "Probing",
+      converting: "Converting",
+      validating: "Validating output",
+      cancelling: "Cancelling",
+      cancelled: "Cancelled",
+      completed: "Completed",
+      failed: "Failed",
+      downloadResults: "Download results",
+      downloadOriginal: "Download original",
+      downloadMp3: "Download MP3",
+      downloadVideo: "Download video",
+      downloadAudio: "Download audio",
+      noUrl: "Enter a video URL.",
+      noOutputs: "Select at least one output format.",
 
       secure: "Free to use",
       fast: "Simple and fast",
@@ -72,7 +132,41 @@ function App() {
 
       placeholder: "ضع رابط الفيديو هنا...",
       analyze: "تحليل الفيديو",
-      analyzing: "جاري التحليل...",
+      analyzing: "جارٍ التحليل...",
+      analysisLoading: "جارٍ تحليل الفيديو والصيغ المتاحة...",
+      analysisFailure: "تعذر تحليل الفيديو. حاول مرة أخرى.",
+      analysisUnavailable:
+        "التحليل والتنزيل متوقفان حتى إعداد قيود آمنة على الاتصالات الخارجية.",
+      modeLabel: "نوع التنزيل",
+      video: "فيديو",
+      audio: "صوت",
+      formatLabel: "الصيغ المتاحة",
+      noFormats: "لا توجد خيارات مدعومة لهذا الوضع.",
+      duration: "المدة",
+      download: "ابدأ التنزيل",
+      downloading: "جارٍ البدء...",
+      downloadSelected: "تنزيل الملف المحدد",
+      outputLabel: "اختر الفيديو أو الصوت",
+      original: "الصيغة الأصلية",
+      mp3: "MP3",
+      processingTitle: "قيد المعالجة",
+      processingStatus: "الحالة الحالية",
+      queued: "في الانتظار",
+      downloadingStatus: "جارٍ التنزيل",
+      probing: "جارٍ فحص الوسائط",
+      converting: "جارٍ التحويل",
+      validating: "جارٍ التحقق من الملف",
+      cancelling: "جارٍ الإلغاء",
+      cancelled: "تم الإلغاء",
+      completed: "اكتمل",
+      failed: "فشل",
+      downloadResults: "نتائج التنزيل",
+      downloadOriginal: "تنزيل النسخة الأصلية",
+      downloadMp3: "تنزيل MP3",
+      downloadVideo: "تنزيل الفيديو",
+      downloadAudio: "تنزيل الصوت",
+      noUrl: "أدخل رابط الفيديو.",
+      noOutputs: "اختر صيغة تنزيل واحدة على الأقل.",
 
       secure: "مجاني للاستخدام",
       fast: "بسيط وسريع",
@@ -103,56 +197,6 @@ function App() {
 
   const t = content[language];
 
-  async function handleAnalyze(event) {
-    event.preventDefault();
-
-    setStatus("");
-    setPlatform("");
-
-    const trimmedUrl = url.trim();
-
-    if (!trimmedUrl) {
-      setStatus("invalid");
-      return;
-    }
-
-    setStatus("loading");
-
-    try {
-      const response = await fetch("http://localhost:5000/api/analyze", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          url: trimmedUrl,
-        }),
-      });
-
-      const data = await response.json();
-
-      if (response.status === 400 && data.valid === false) {
-        setStatus("invalid");
-        return;
-      }
-
-      if (!response.ok) {
-        setStatus("error");
-        return;
-      }
-
-      if (data.platform) {
-        setPlatform(data.platform);
-        setStatus("valid");
-      } else {
-        setStatus("unknown");
-      }
-    } catch (error) {
-      console.error("Analyze request failed:", error);
-      setStatus("serverError");
-    }
-  }
-
   return (
     <div className={`app ${theme}`} dir={isArabic ? "rtl" : "ltr"}>
       <Navbar
@@ -168,11 +212,25 @@ function App() {
           t={t}
           url={url}
           setUrl={setUrl}
+          analysis={analysis}
+          analysisStatus={analysisStatus}
+          analysisError={analysisError}
+          analyze={analyze}
+          resetAnalysis={resetAnalysis}
+          mode={mode}
+          setMode={setMode}
+          selectedFormatKey={selectedFormatKey}
+          setSelectedFormatKey={setSelectedFormatKey}
+          job={job}
           status={status}
-          platform={platform}
-          onAnalyze={handleAnalyze}
-          setStatus={setStatus}
-          setPlatform={setPlatform}
+          stage={stage}
+          progress={progress}
+          error={error}
+          isSubmitting={isSubmitting}
+          isPolling={isPolling}
+          isPollingStopped={isPollingStopped}
+          startJob={startJob}
+          reset={reset}
         />
 
         <Features t={t} />

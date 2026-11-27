@@ -6,3 +6,5 @@ dist/
 build/
 coverage/
 *.log
+# Local test media
+flower-test.mp4
