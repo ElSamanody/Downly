@@ -9,16 +9,19 @@ const {
   resolveConfiguredLocation,
 } = require("../src/utils/localConfig");
 
-test("defaults API binding to loopback and guards non-loopback configuration", () => {
+test("defaults API binding to loopback and requires explicit public binding opt-in", () => {
   assert.equal(resolveApiHost({}), "127.0.0.1");
   assert.equal(resolveApiHost({ API_HOST: "localhost" }), "localhost");
-  assert.throws(() => resolveApiHost({ API_HOST: "0.0.0.0" }), /requires explicit worker isolation/);
+
+  assert.throws(
+    () => resolveApiHost({ API_HOST: "0.0.0.0" }),
+    /ALLOW_NON_LOOPBACK=true/
+  );
+
   assert.equal(
     resolveApiHost({
       API_HOST: "0.0.0.0",
       ALLOW_NON_LOOPBACK: "true",
-      PRODUCTION_WORKER_ISOLATED: "true",
-      OUTBOUND_NETWORK_POLICY_DECLARED: "true",
     }),
     "0.0.0.0"
   );

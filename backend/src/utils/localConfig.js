@@ -56,25 +56,24 @@ function requireWorkerToken(value) {
   }
   return value.toLowerCase();
 }
-
 function resolveApiHost(env = process.env) {
   const host = env.API_HOST || "127.0.0.1";
+
   const loopback =
     host === "localhost" ||
     host === "::1" ||
     (net.isIP(host) === 4 && host.startsWith("127."));
+
   if (loopback) {
     return host;
   }
-  if (
-    env.ALLOW_NON_LOOPBACK !== "true" ||
-    env.PRODUCTION_WORKER_ISOLATED !== "true" ||
-    env.OUTBOUND_NETWORK_POLICY_DECLARED !== "true"
-  ) {
+
+  if (env.ALLOW_NON_LOOPBACK !== "true") {
     throw new Error(
-      "Non-loopback API binding requires explicit worker isolation and outbound network policy declarations."
+      "Non-loopback API binding requires ALLOW_NON_LOOPBACK=true."
     );
   }
+
   return host;
 }
 
