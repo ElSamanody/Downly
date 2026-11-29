@@ -1,0 +1,11 @@
+
+.git
+.gitignore
+.env
+.env.*
+**/node_modules
+**/coverage
+**/dist
+frontend/
+flower-test.mp4
+*.log
