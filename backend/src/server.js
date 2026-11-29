@@ -11,6 +11,7 @@ const { resolveFrontendOrigin } = require("./utils/corsOrigin");
 const { parsePort, requireWorkerToken, resolveApiHost } = require("./utils/localConfig");
 
 const app = express();
+app.set("trust proxy", 1);
 const FRONTEND_ORIGIN = resolveFrontendOrigin();
 
 // CORS configuration
