@@ -2,7 +2,7 @@ function ProcessingStatus({ status, stage, progress, labels }) {
   const statusKey = status === "failed" ? "failed" : status;
   const stageKey = stage || statusKey;
   const statusLabel =
-    labels[statusKey] || labels[stageKey] || status || stage || "";
+    labels[statusKey] || status || stage || "";
   const stageLabel =
     labels[stageKey] || labels[statusKey] || stage || status || "";
   const hasProgress =

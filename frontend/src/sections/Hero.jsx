@@ -1,8 +1,7 @@
 import Button from "../components/Button";
 import Input from "../components/Input";
+import MediaJobs from "../components/downloader/MediaJobs";
 import OutputSelector from "../components/downloader/OutputSelector";
-import ProcessingStatus from "../components/downloader/ProcessingStatus";
-import DownloadResults from "../components/downloader/DownloadResults";
 
 function formatDuration(seconds) {
   if (!Number.isFinite(seconds) || seconds < 0) {
@@ -18,10 +17,9 @@ function formatDuration(seconds) {
     : `${minutes}:${String(remainingSeconds).padStart(2, "0")}`;
 }
 
-function handleUrlChange(event, currentUrl, setUrl, reset, resetAnalysis) {
+function handleUrlChange(event, currentUrl, setUrl, resetAnalysis) {
   const nextUrl = event.target.value;
   if (nextUrl !== currentUrl) {
-    reset();
     resetAnalysis();
   }
   setUrl(nextUrl);
@@ -40,40 +38,31 @@ function Hero({
   setMode,
   selectedFormatKey,
   setSelectedFormatKey,
-  job,
-  status,
-  stage,
-  progress,
-  error,
-  isSubmitting,
-  isPollingStopped,
+  jobs,
+  submissionsByKey,
   startJob,
-  reset,
+  cancelJob,
 }) {
   const isAnalyzing = analysisStatus === "loading";
   const hasAnalysis = analysisStatus === "success" && analysis;
-  const isActiveProcessing =
-    isSubmitting ||
-    (!isPollingStopped &&
-      job?.status &&
-      job.status !== "completed" &&
-      job.status !== "failed" &&
-      job.status !== "cancelled");
-  const isDisabled = Boolean(isActiveProcessing);
   const formatOptions =
     mode === "video" ? analysis?.videoOptions || [] : analysis?.audioOptions || [];
   const selectedOption = formatOptions.find(
     (option) => option.formatKey === selectedFormatKey
   );
+  const submissionKey = analysis
+    ? JSON.stringify([analysis.analysisId, mode, selectedFormatKey])
+    : "";
+  const submission = submissionKey
+    ? submissionsByKey[submissionKey]
+    : null;
   const canAnalyze =
     url.trim().length > 0 &&
-    !isDisabled &&
     !isAnalyzing &&
     typeof analyze === "function";
 
   function handleClear() {
     setUrl("");
-    reset();
     resetAnalysis();
   }
 
@@ -86,8 +75,12 @@ function Hero({
   }
 
   function handleDownload() {
-    if (hasAnalysis && selectedOption && !isDisabled) {
-      void startJob(analysis.analysisId, mode, selectedFormatKey);
+    if (hasAnalysis && selectedOption && !submission?.isSubmitting) {
+      void startJob(analysis.analysisId, mode, selectedFormatKey, {
+        title: analysis.title,
+        thumbnail: analysis.thumbnail,
+        selectedFormat: selectedOption.label,
+      });
     }
   }
 
@@ -109,10 +102,9 @@ function Hero({
       <form className="download-form" onSubmit={handleAnalyze}>
         <Input
           value={url}
-          onChange={(event) => handleUrlChange(event, url, setUrl, reset, resetAnalysis)}
+          onChange={(event) => handleUrlChange(event, url, setUrl, resetAnalysis)}
           placeholder={t.placeholder}
           ariaLabel={t.placeholder}
-          disabled={isDisabled || isAnalyzing}
           onClear={handleClear}
         />
 
@@ -170,7 +162,6 @@ function Hero({
               audio: t.audio,
               formatLabel: t.formatLabel,
             }}
-            disabled={isDisabled}
           />
 
           {formatOptions.length === 0 && (
@@ -180,59 +171,63 @@ function Hero({
           )}
 
           {selectedOption && (
-            <Button
-              type="button"
-              className="analyze-button download-selected-button"
-              disabled={isDisabled}
-              onClick={handleDownload}
-            >
-              {isSubmitting ? t.downloading : t.downloadSelected}
-              <span>→</span>
-            </Button>
+            <>
+              <Button
+                type="button"
+                className="analyze-button download-selected-button"
+                disabled={Boolean(submission?.isSubmitting)}
+                onClick={handleDownload}
+              >
+                {submission?.isSubmitting ? t.downloading : t.downloadSelected}
+                <span>→</span>
+              </Button>
+              {submission?.error && (
+                <p className="analysis-message invalid" role="alert">
+                  {submission.error.message || t.jobStartError}
+                  {submission.error.code ? ` (${submission.error.code})` : ""}
+                </p>
+              )}
+            </>
           )}
         </>
       )}
 
-      {job && (
-        <ProcessingStatus
-          status={status}
-          stage={stage}
-          progress={progress}
-          labels={{
+      <MediaJobs
+        jobs={jobs}
+        onCancel={cancelJob}
+        labels={{
+          title: t.jobsTitle,
+          job: t.jobLabel,
+          output: t.output,
+          mp4: t.mp4,
+          mp3: t.mp3,
+          cancel: t.cancelJob,
+          cancelling: t.cancelling,
+          pollWarning: t.pollWarning,
+          statusLabels: {
             title: t.processingTitle,
+            processing: t.processing,
             status: t.processingStatus,
             queued: t.queued,
             downloading: t.downloadingStatus,
             probing: t.probing,
             converting: t.converting,
+            validating: t.validating,
             cancelling: t.cancelling,
             cancelled: t.cancelled,
             completed: t.completed,
             failed: t.failed,
-          }}
-        />
-      )}
-
-      {job?.outputs && (
-        <DownloadResults
-          outputs={job.outputs}
-          labels={{
+          },
+          downloadLabels: {
             title: t.downloadResults,
             original: t.downloadOriginal,
             mp3: t.downloadMp3,
             video: t.downloadVideo,
             audio: t.downloadAudio,
             selected: t.downloadSelected,
-          }}
-        />
-      )}
-
-      {error?.message && (
-        <p className="status-message invalid" role="alert">
-          {error.message}
-          {error.code ? ` (${error.code})` : ""}
-        </p>
-      )}
+          },
+        }}
+      />
 
       <p className="legal-note">{t.note}</p>
 

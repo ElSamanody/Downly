@@ -24,16 +24,10 @@ function App() {
     reset: clearAnalysis,
   } = useMediaAnalysis();
   const {
-    job,
-    status,
-    stage,
-    progress,
-    error,
-    isSubmitting,
-    isPolling,
-    isPollingStopped,
+    jobsById,
+    submissionsByKey,
     startJob,
-    reset,
+    cancelJob,
   } = useMediaJob();
 
   const isArabic = language === "ar";
@@ -75,6 +69,7 @@ function App() {
       original: "Original",
       mp3: "MP3",
       processingTitle: "Processing",
+      processing: "Processing",
       processingStatus: "Current status",
       queued: "Queued",
       downloadingStatus: "Downloading",
@@ -90,6 +85,13 @@ function App() {
       downloadMp3: "Download MP3",
       downloadVideo: "Download video",
       downloadAudio: "Download audio",
+      jobsTitle: "Your downloads",
+      jobLabel: "Download job",
+      output: "Output",
+      mp4: "MP4 video",
+      cancelJob: "Cancel job",
+      pollWarning: "Status update delayed",
+      jobStartError: "Could not start this download.",
       noUrl: "Enter a video URL.",
       noOutputs: "Select at least one output format.",
 
@@ -150,6 +152,7 @@ function App() {
       original: "الصيغة الأصلية",
       mp3: "MP3",
       processingTitle: "قيد المعالجة",
+      processing: "جارٍ المعالجة",
       processingStatus: "الحالة الحالية",
       queued: "في الانتظار",
       downloadingStatus: "جارٍ التنزيل",
@@ -165,6 +168,13 @@ function App() {
       downloadMp3: "تنزيل MP3",
       downloadVideo: "تنزيل الفيديو",
       downloadAudio: "تنزيل الصوت",
+      jobsTitle: "التنزيلات",
+      jobLabel: "مهمة تنزيل",
+      output: "الصيغة",
+      mp4: "فيديو MP4",
+      cancelJob: "إلغاء المهمة",
+      pollWarning: "تأخر تحديث الحالة",
+      jobStartError: "تعذر بدء هذا التنزيل.",
       noUrl: "أدخل رابط الفيديو.",
       noOutputs: "اختر صيغة تنزيل واحدة على الأقل.",
 
@@ -221,16 +231,10 @@ function App() {
           setMode={setMode}
           selectedFormatKey={selectedFormatKey}
           setSelectedFormatKey={setSelectedFormatKey}
-          job={job}
-          status={status}
-          stage={stage}
-          progress={progress}
-          error={error}
-          isSubmitting={isSubmitting}
-          isPolling={isPolling}
-          isPollingStopped={isPollingStopped}
+          jobs={Object.values(jobsById)}
+          submissionsByKey={submissionsByKey}
           startJob={startJob}
-          reset={reset}
+          cancelJob={cancelJob}
         />
 
         <Features t={t} />
