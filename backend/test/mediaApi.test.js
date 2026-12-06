@@ -78,9 +78,11 @@ test("proxies validated analysis, opaque job selections, cancellation, and file 
   const downloadDisposition =
     'attachment; filename="_____ _______.mp4"; filename*=UTF-8\'\'%D8%B9%D9%86%D9%88%D8%A7%D9%86%20%D8%A7%D9%84%D9%81%D9%8A%D8%AF%D9%8A%D9%88.mp4';
   let analyzedUrl;
+  let analyzeCalls = 0;
   let selected;
   let cancelledJobId;
   t.mock.method(workerClient, "analyze", async (url) => {
+    analyzeCalls += 1;
     analyzedUrl = url;
     return { success: true, analysis };
   });
@@ -115,10 +117,16 @@ test("proxies validated analysis, opaque job selections, cancellation, and file 
   assert.equal(analyzedUrl, "https://www.youtube.com/watch?v=BaW_jenozKc");
   assert.deepEqual(await analyzeResponse.json(), analysis);
 
-  const rejectedUrl = await postJson(baseUrl, "/api/analyze", {
-    url: "https://example.com/watch?v=BaW_jenozKc",
-  });
-  assert.equal(rejectedUrl.status, 400);
+  for (const url of [
+    "https://example.com/watch?v=BaW_jenozKc",
+    "https://facebook.com/watch/123",
+    "https://www.youtube.com.evil.test/watch?v=BaW_jenozKc",
+    "https://www.youtube.com/playlist?list=PL123",
+  ]) {
+    const rejectedUrl = await postJson(baseUrl, "/api/analyze", { url });
+    assert.equal(rejectedUrl.status, 400, url);
+  }
+  assert.equal(analyzeCalls, 1);
 
   const invalidSelection = await postJson(baseUrl, "/api/media/jobs", {
     analysisId: analysis.analysisId,

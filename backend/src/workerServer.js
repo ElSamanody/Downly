@@ -6,6 +6,7 @@ const { MediaError } = require("./utils/mediaErrors");
 const { createDownloadDisposition } = require("./utils/safeFilename");
 const { loadWorkerConfig, requireWorkerToken } = require("./utils/localConfig");
 const { createYouTubeJobService } = require("./services/youtubeJobService");
+const { validateYouTubeUrl } = require("./utils/platformUrl");
 
 function isLoopback(address) {
   return (
@@ -89,9 +90,10 @@ function createWorkerApp(options = {}) {
       }
     });
     try {
+      const validated = validateYouTubeUrl(req.body.url);
       return res.status(200).json({
         success: true,
-        analysis: await service.analyze(req.body.url, controller.signal),
+        analysis: await service.analyze(validated.url, controller.signal),
       });
     } catch (error) {
       return next(error);

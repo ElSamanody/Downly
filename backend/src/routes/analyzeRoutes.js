@@ -2,7 +2,7 @@
 const express = require("express");
 const router = express.Router();
 
-const { validateYouTubeUrl } = require("../services/youtubeAnalysisService");
+const { validateYouTubeUrl } = require("../utils/platformUrl");
 const { MediaError } = require("../utils/mediaErrors");
 const workerClient = require("../services/workerClient");
 

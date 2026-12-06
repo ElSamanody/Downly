@@ -1,22 +1,37 @@
 const crypto = require("node:crypto");
 const { MediaError } = require("../utils/mediaErrors");
+const {
+  getPlatformAdapter,
+  validateYouTubeUrl: validateAdapterYouTubeUrl,
+} = require("../utils/platformUrl");
 
 const ANALYSIS_TTL_MS = 15 * 60 * 1000;
 const MAX_ANALYSES = 500;
 const MAX_DURATION_SECONDS = 2 * 60 * 60;
 const MAX_VIDEO_HEIGHT = 8640;
-const YOUTUBE_FORMAT_ID_PATTERN = /^[1-9][0-9]{0,5}$/;
+const MAX_SELECTOR_FORMAT_IDS = 32;
+const MAX_FORMAT_SELECTOR_LENGTH = 4096;
+const FORMAT_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+const RESERVED_FORMAT_IDS = new Set([
+  "a",
+  "all",
+  "b",
+  "ba",
+  "bestaudio",
+  "bestvideo",
+  "bv",
+  "mergeall",
+  "w",
+  "wa",
+  "worst",
+  "worstaudio",
+  "worstvideo",
+  "wv",
+]);
 const VIDEO_CODEC_PATTERN =
   /^(?:avc[13]?|h26[45]|hevc|hev1|hvc1|vp(?:8|9|08|09)|av1|av01|mpeg[124]video|mpeg4|mp4v|theora|prores|dnx(?:hd|hr)|vc-?1|wmv[123]|mjpeg|jpeg2000|ffv1|huffyuv|rawvideo|cineform|rv(?:30|40)|svq3)(?:[._-][a-z0-9]+)*$/i;
 const AUDIO_CODEC_PATTERN =
   /^(?:mp4a|aac|mp[123]|opus|vorbis|flac|alac|ac-?3|e-?ac-?3|ec-?3|dts(?:hd|ma)?|truehd|pcm_[a-z0-9_]+|wavpack|wma[123]?|amr_(?:nb|wb)|speex|ape|atrac3p?|gsm|adpcm_[a-z0-9_]+|musepack|nellymoser|cook|ra_(?:144|288))(?:[._-][a-z0-9]+)*$/i;
-const YOUTUBE_HOSTS = new Set([
-  "youtube.com",
-  "www.youtube.com",
-  "m.youtube.com",
-  "music.youtube.com",
-  "youtu.be",
-]);
 const analyses = new Map();
 
 function mediaError(code, message) {
@@ -24,43 +39,7 @@ function mediaError(code, message) {
 }
 
 function validateYouTubeUrl(input) {
-  if (typeof input !== "string" || input.length === 0 || input.length > 2048) {
-    throw mediaError("INVALID_URL", "Provide a valid YouTube video URL.");
-  }
-
-  let url;
-  try {
-    url = new URL(input);
-  } catch {
-    throw mediaError("INVALID_URL", "Provide a valid YouTube video URL.");
-  }
-
-  const hostname = url.hostname.toLowerCase();
-  if (
-    !["http:", "https:"].includes(url.protocol) ||
-    url.username ||
-    url.password ||
-    url.port ||
-    !YOUTUBE_HOSTS.has(hostname)
-  ) {
-    throw mediaError("UNSUPPORTED_URL", "Only public YouTube video URLs are supported.");
-  }
-
-  const match =
-    hostname === "youtu.be"
-      ? url.pathname.match(/^\/([A-Za-z0-9_-]{11})\/?$/)
-      : url.pathname === "/watch"
-        ? [null, url.searchParams.get("v")]
-        : url.pathname.match(/^\/(?:shorts|live|embed)\/([A-Za-z0-9_-]{11})\/?$/);
-  const videoId = match && match[1];
-  if (typeof videoId !== "string" || !/^[A-Za-z0-9_-]{11}$/.test(videoId)) {
-    throw mediaError("UNSUPPORTED_URL", "Only public YouTube video URLs are supported.");
-  }
-
-  return {
-    videoId,
-    url: `https://www.youtube.com/watch?v=${videoId}`,
-  };
+  return validateAdapterYouTubeUrl(input);
 }
 
 function safeText(value, maxLength) {
@@ -72,27 +51,13 @@ function safeText(value, maxLength) {
 }
 
 function safeThumbnail(value) {
-  if (typeof value !== "string" || value.length > 2048) {
+  const adapter = getPlatformAdapter("YouTube");
+  if (!adapter || !adapter.validateThumbnail(value)) {
     return null;
   }
 
   try {
     const url = new URL(value);
-    const hostname = url.hostname.toLowerCase();
-    const trustedHost =
-      hostname === "ytimg.com" ||
-      hostname.endsWith(".ytimg.com") ||
-      hostname === "ggpht.com" ||
-      hostname.endsWith(".ggpht.com");
-    if (
-      url.protocol !== "https:" ||
-      url.username ||
-      url.password ||
-      url.port ||
-      !trustedHost
-    ) {
-      return null;
-    }
     return url.toString();
   } catch {
     return null;
@@ -100,15 +65,50 @@ function safeThumbnail(value) {
 }
 
 function validFormatId(value) {
-  return typeof value === "string" && YOUTUBE_FORMAT_ID_PATTERN.test(value);
+  return (
+    typeof value === "string" &&
+    FORMAT_ID_PATTERN.test(value) &&
+    !RESERVED_FORMAT_IDS.has(value.toLowerCase())
+  );
 }
 
-function codecPresent(value, supportedCodecs) {
+function codecStatus(value, supportedCodecs) {
   if (typeof value !== "string") {
-    return false;
+    return "invalid";
   }
   const codec = value.trim();
-  return codec.length > 0 && codec.toLowerCase() !== "none" && supportedCodecs.test(codec);
+  if (!codec) {
+    return "none";
+  }
+  if (codec.toLowerCase() === "none") {
+    return "none";
+  }
+  return supportedCodecs.test(codec) ? "supported" : "unsupported";
+}
+
+function isValidYtDlpFormatSelector(selector) {
+  if (
+    typeof selector !== "string" ||
+    selector.length === 0 ||
+    selector.length > MAX_FORMAT_SELECTOR_LENGTH
+  ) {
+    return false;
+  }
+
+  const plusCount = (selector.match(/\+/g) || []).length;
+  if (plusCount > 0) {
+    if (plusCount !== 1 || selector.includes("/")) {
+      return false;
+    }
+    const [videoFormatId, audioFormatId] = selector.split("+");
+    return validFormatId(videoFormatId) && validFormatId(audioFormatId);
+  }
+
+  const formatIds = selector.split("/");
+  return (
+    formatIds.length <= MAX_SELECTOR_FORMAT_IDS &&
+    formatIds.every(validFormatId)
+  );
 }
 
 function isH264Codec(value) {
@@ -135,14 +135,10 @@ function compareVideoFormats(left, right) {
 }
 
 function normalizeYtDlpInfo(info, expectedVideoId) {
+  const adapter = getPlatformAdapter("YouTube");
   if (
-    !info ||
-    typeof info !== "object" ||
-    Array.isArray(info) ||
-    typeof info.extractor_key !== "string" ||
-    info.extractor_key.toLowerCase() !== "youtube" ||
-    typeof expectedVideoId !== "string" ||
-    info.id !== expectedVideoId ||
+    !adapter ||
+    !adapter.validateMediaIdentity(info, expectedVideoId) ||
     !Array.isArray(info.formats)
   ) {
     throw mediaError("INVALID_ANALYSIS", "The YouTube analysis result is invalid.");
@@ -174,8 +170,16 @@ function normalizeYtDlpInfo(info, expectedVideoId) {
       continue;
     }
 
-    const hasVideo = codecPresent(format.vcodec, VIDEO_CODEC_PATTERN);
-    const hasAudio = codecPresent(format.acodec, AUDIO_CODEC_PATTERN);
+    const videoStatus = codecStatus(format.vcodec, VIDEO_CODEC_PATTERN);
+    const audioStatus = codecStatus(format.acodec, AUDIO_CODEC_PATTERN);
+    if (
+      !["none", "supported"].includes(videoStatus) ||
+      !["none", "supported"].includes(audioStatus)
+    ) {
+      continue;
+    }
+    const hasVideo = videoStatus === "supported";
+    const hasAudio = audioStatus === "supported";
     if (hasAudio && !hasVideo) {
       audioFormats.set(format.format_id, {
         formatId: format.format_id,
@@ -218,24 +222,35 @@ function normalizeYtDlpInfo(info, expectedVideoId) {
     orderedAudioFormats.find(({ codec }) => isAacCodec(codec)) || orderedAudioFormats[0];
   const videoOptions = Array.from(videoByHeight.values())
     .sort((left, right) => right.height - left.height)
-    .map((format) => {
-      const needsSeparateAudio = !format.hasAudio && preferredVideoAudioFormat;
-      return {
+    .flatMap((format) => {
+      if (!format.hasAudio && !preferredVideoAudioFormat) {
+        return [];
+      }
+
+      const selector = format.hasAudio
+        ? format.formatId
+        : `${format.formatId}+${preferredVideoAudioFormat.formatId}`;
+      if (!isValidYtDlpFormatSelector(selector)) {
+        return [];
+      }
+      return [{
         height: format.height,
         label: `${format.height}p`,
-        selector: needsSeparateAudio
-          ? `${format.formatId}+${preferredVideoAudioFormat.formatId}`
-          : format.formatId,
-      };
+        selector,
+      }];
     });
 
+  const audioSourceFormatIds = orderedAudioFormats
+    .slice(0, MAX_SELECTOR_FORMAT_IDS)
+    .map(({ formatId }) => formatId);
   const audioOptions =
-    orderedAudioFormats.length > 0
+    audioSourceFormatIds.length > 0 &&
+    isValidYtDlpFormatSelector(audioSourceFormatIds.join("/"))
       ? [
           {
             format: "mp3",
             label: "MP3",
-            sourceFormatIds: orderedAudioFormats.map(({ formatId }) => formatId),
+            sourceFormatIds: audioSourceFormatIds,
           },
         ]
       : [];
@@ -366,6 +381,7 @@ module.exports = {
   expireAnalyses,
   getAnalysis,
   getAnalysisVideoUrl,
+  isValidYtDlpFormatSelector,
   normalizeYtDlpInfo,
   resolveFormatSelection,
   validateYouTubeUrl,

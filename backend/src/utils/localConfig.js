@@ -56,6 +56,7 @@ function requireWorkerToken(value) {
   }
   return value.toLowerCase();
 }
+
 function resolveApiHost(env = process.env) {
   const host = env.API_HOST || "127.0.0.1";
 

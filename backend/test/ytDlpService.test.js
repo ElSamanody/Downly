@@ -3,7 +3,9 @@ const assert = require("node:assert/strict");
 const { EventEmitter } = require("node:events");
 const { PassThrough } = require("node:stream");
 const {
+  downloadMediaFormat,
   downloadYouTubeFormat,
+  extractMediaInfo,
   extractYouTubeInfo,
 } = require("../src/services/ytDlpService");
 
@@ -58,6 +60,11 @@ function downloadWithStdout(stdout) {
   );
 }
 
+test("keeps generic yt-dlp service names with YouTube compatibility aliases", () => {
+  assert.equal(extractYouTubeInfo, extractMediaInfo);
+  assert.equal(downloadYouTubeFormat, downloadMediaFormat);
+});
+
 test("extracts bounded, URL-free YouTube metadata with fixed arguments", async () => {
   let invocation;
   const info = {
@@ -106,6 +113,10 @@ test("extracts bounded, URL-free YouTube metadata with fixed arguments", async (
   assert.equal(invocation.args.at(-1), `https://www.youtube.com/watch?v=${VIDEO_ID}`);
   assert(invocation.args.includes("--ignore-config"));
   assert(invocation.args.includes("--no-playlist"));
+  const runtimeIndex = invocation.args.indexOf("--js-runtimes");
+  assert.notEqual(runtimeIndex, -1);
+  assert.equal(invocation.args[runtimeIndex + 1], `node:${process.execPath}`);
+  assert.equal(invocation.args.includes("--no-warnings"), false);
   assert.equal(invocation.args.includes("--cookies"), false);
   assert.equal(result.formats[0].format_id, "137");
   assert.equal("url" in result.formats[0], false);
@@ -148,6 +159,10 @@ test("downloads only a server-generated selector and reports progress", async ()
   assert(invocation.args.includes("--no-playlist"));
   assert(invocation.args.includes("--downloader"));
   assert(invocation.args.includes("native"));
+  const runtimeIndex = invocation.args.indexOf("--js-runtimes");
+  assert.notEqual(runtimeIndex, -1);
+  assert.equal(invocation.args[runtimeIndex + 1], `node:${process.execPath}`);
+  assert.equal(invocation.args.includes("--no-warnings"), false);
   assert(invocation.args.includes("--max-filesize"));
   assert(invocation.args.includes("--merge-output-format"));
   assert.equal(
@@ -156,6 +171,38 @@ test("downloads only a server-generated selector and reports progress", async ()
   );
   assert.deepEqual(progress, [42]);
   assert.equal(result.printedPath, "C:\\temp\\workspace\\download-137+251.mkv");
+});
+
+test("downloads a safe nonnumeric format selector through the generic service", async () => {
+  let invocation;
+  await downloadMediaFormat(
+    `https://www.youtube.com/watch?v=${VIDEO_ID}`,
+    "hls-720p+audio_128",
+    { directory: "C:\\temp\\workspace" },
+    {
+      config,
+      spawnImpl(executable, args, options) {
+        invocation = { executable, args, options };
+        return fakeChild((child) => {
+          setImmediate(() => {
+            child.stdout.write("C:\\temp\\workspace\\download-hls-720p.mkv\n");
+            child.close(0);
+          });
+        });
+      },
+    }
+  );
+
+  assert.equal(
+    invocation.args[invocation.args.indexOf("--format") + 1],
+    "hls-720p+audio_128"
+  );
+  assert.equal(invocation.options.shell, false);
+  assert(invocation.args.includes("--ignore-config"));
+  assert.equal(
+    invocation.args[invocation.args.indexOf("--merge-output-format") + 1],
+    "mkv"
+  );
 });
 
 test("passes configured FFmpeg location as one yt-dlp argument", async () => {
@@ -217,6 +264,13 @@ test("logs post-processing failure category without stderr paths or URLs", async
 
   assert.deepEqual(calls, [
     [
+      "yt-dlp process failed:",
+      {
+        stage: "download",
+        stderr: "ERROR: Postprocessing: ffmpeg-location [PATH]\n",
+      },
+    ],
+    [
       "YouTube post-processing diagnostic:",
       { stage: "failed", category: "ffmpeg_unavailable" },
     ],
@@ -248,20 +302,31 @@ test("rejects empty printed output", async () => {
 
 test("rejects raw selectors before any process is started", async () => {
   let spawned = false;
-  await assert.rejects(
-    downloadYouTubeFormat(
-      `https://www.youtube.com/watch?v=${VIDEO_ID}`,
-      "bestvideo",
-      { directory: "C:\\temp\\workspace" },
-      {
-        config,
-        spawnImpl() {
-          spawned = true;
-          throw new Error("must not spawn");
-        },
-      }
-    ),
-    { code: "INVALID_FORMAT" }
-  );
+  for (const selector of [
+    "bestvideo",
+    "hls-720p,bestaudio",
+    "hls-720p/bestaudio",
+    "hls-720p+audio_128/other",
+    "format[height>720]",
+    "--format",
+    "hls-720p bad",
+  ]) {
+    await assert.rejects(
+      downloadMediaFormat(
+        `https://www.youtube.com/watch?v=${VIDEO_ID}`,
+        selector,
+        { directory: "C:\\temp\\workspace" },
+        {
+          config,
+          spawnImpl() {
+            spawned = true;
+            throw new Error("must not spawn");
+          },
+        }
+      ),
+      { code: "INVALID_FORMAT" },
+      selector
+    );
+  }
   assert.equal(spawned, false);
 });

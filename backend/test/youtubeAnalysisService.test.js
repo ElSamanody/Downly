@@ -162,6 +162,46 @@ test("does not expose internal format selectors in registered analysis responses
   }
 });
 
+test("keeps nonnumeric format IDs and selectors behind opaque format keys", () => {
+  const now = Date.now();
+  const analysis = createAnalysis(
+    createInfo({
+      formats: [
+        {
+          format_id: "hls-720p",
+          height: 720,
+          vcodec: "avc1",
+          acodec: "none",
+        },
+        {
+          format_id: "audio_128",
+          vcodec: "none",
+          acodec: "opus",
+        },
+      ],
+    }),
+    VIDEO_ID,
+    now
+  );
+  try {
+    const serialized = JSON.stringify(analysis);
+    assert.equal(serialized.includes("hls-720p"), false);
+    assert.equal(serialized.includes("audio_128"), false);
+    assert.equal(serialized.includes("hls-720p+audio_128"), false);
+    assert.match(analysis.videoOptions[0].formatKey, /^[a-f0-9]{32}$/);
+
+    const selection = resolveFormatSelection(
+      analysis.analysisId,
+      "video",
+      analysis.videoOptions[0].formatKey,
+      now
+    );
+    assert.equal(selection.format.selector, "hls-720p+audio_128");
+  } finally {
+    expireAnalyses(now + ANALYSIS_TTL_MS + 1);
+  }
+});
+
 test("expires analyses and rejects malformed or unsupported extractor metadata", () => {
   const now = Date.now();
   const analysis = createAnalysis(createInfo(), VIDEO_ID, now);
@@ -239,7 +279,7 @@ test("trims codecs and ignores absent, malformed, or unsupported codec values", 
   }
 });
 
-test("rejects malformed or selector-shaped format IDs", () => {
+test("accepts safe nonnumeric format IDs and rejects selector-shaped IDs", () => {
   for (const formatId of [
     "best",
     "bestaudio",
@@ -256,6 +296,9 @@ test("rejects malformed or selector-shaped format IDs", () => {
     "--format",
     "137:best",
     "id with spaces",
+    "format[id]",
+    "format/id",
+    "format+id",
     "",
     null,
   ]) {
@@ -283,12 +326,18 @@ test("rejects malformed or selector-shaped format IDs", () => {
     {
       formatId: "137",
       format: { height: 360, vcodec: "avc1", acodec: "none" },
-      expectedVideoSelector: "137",
+      extraFormats: [
+        { format_id: "140", vcodec: "none", acodec: "mp4a.40.2" },
+      ],
+      expectedVideoSelector: "137+140",
     },
     {
       formatId: "248",
       format: { height: 360, vcodec: "avc1", acodec: "none" },
-      expectedVideoSelector: "248",
+      extraFormats: [
+        { format_id: "140", vcodec: "none", acodec: "mp4a.40.2" },
+      ],
+      expectedVideoSelector: "248+140",
     },
     {
       formatId: "22",
@@ -300,11 +349,46 @@ test("rejects malformed or selector-shaped format IDs", () => {
       format: { vcodec: "none", acodec: "mp4a.40.2" },
       expectedAudio: true,
     },
+    {
+      formatId: "hls-720p",
+      format: { height: 360, vcodec: "avc1", acodec: "none" },
+      extraFormats: [
+        { format_id: "audio_128", vcodec: "none", acodec: "opus" },
+      ],
+      expectedVideoSelector: "hls-720p+audio_128",
+    },
+    {
+      formatId: "video.v2",
+      format: { height: 360, vcodec: "avc1", acodec: "none" },
+      extraFormats: [
+        { format_id: "audio_128", vcodec: "none", acodec: "opus" },
+      ],
+      expectedVideoSelector: "video.v2+audio_128",
+    },
+    {
+      formatId: "audio_128",
+      format: { vcodec: "none", acodec: "opus" },
+      expectedAudio: true,
+    },
+    {
+      formatId: "0",
+      format: { height: 360, vcodec: "avc1", acodec: "none" },
+      extraFormats: [
+        { format_id: "audio_128", vcodec: "none", acodec: "opus" },
+      ],
+      expectedVideoSelector: "0+audio_128",
+    },
   ];
-  for (const { formatId, format, expectedVideoSelector, expectedAudio } of validFormatCases) {
+  for (const {
+    formatId,
+    format,
+    extraFormats = [],
+    expectedVideoSelector,
+    expectedAudio,
+  } of validFormatCases) {
     const normalized = normalizeYtDlpInfo(
       createInfo({
-        formats: [{ format_id: formatId, ...format }],
+        formats: [{ format_id: formatId, ...format }, ...extraFormats],
       }),
       VIDEO_ID
     );
@@ -314,6 +398,70 @@ test("rejects malformed or selector-shaped format IDs", () => {
     if (expectedAudio) {
       assert.deepEqual(normalized.audioOptions.map(({ format }) => format), ["mp3"]);
     }
+  }
+});
+
+test("only offers video-only formats when a supported audio format can be merged", () => {
+  const videoOnly = {
+    format_id: "video-720p",
+    height: 720,
+    vcodec: "avc1",
+    acodec: "none",
+  };
+  const audioOnly = {
+    format_id: "audio_128",
+    vcodec: "none",
+    acodec: "opus",
+  };
+
+  const combined = normalizeYtDlpInfo(
+    createInfo({ formats: [videoOnly, audioOnly] }),
+    VIDEO_ID
+  );
+  assert.deepEqual(combined.videoOptions.map(({ selector }) => selector), [
+    "video-720p+audio_128",
+  ]);
+  assert.deepEqual(combined.audioOptions.map(({ label }) => label), ["MP3"]);
+
+  for (const unsupportedAudio of [
+    { ...audioOnly, acodec: "unknown-codec" },
+    { ...audioOnly, has_drm: true },
+  ]) {
+    assert.throws(
+      () =>
+        normalizeYtDlpInfo(
+          createInfo({ formats: [videoOnly, unsupportedAudio] }),
+          VIDEO_ID
+        ),
+      { code: "NO_SUPPORTED_FORMATS" }
+    );
+  }
+});
+
+test("offers MP3 only when a supported non-DRM audio-only source exists", () => {
+  const normalized = normalizeYtDlpInfo(
+    createInfo({
+      formats: [
+        {
+          format_id: "audio-main",
+          vcodec: "none",
+          acodec: "mp4a.40.2",
+        },
+      ],
+    }),
+    VIDEO_ID
+  );
+  assert.deepEqual(normalized.videoOptions, []);
+  assert.deepEqual(normalized.audioOptions.map(({ label }) => label), ["MP3"]);
+
+  for (const format of [
+    { format_id: "audio-main", vcodec: "none", acodec: "unrecognized" },
+    { format_id: "audio-main", vcodec: "none", acodec: "opus", has_drm: true },
+  ]) {
+    assert.throws(
+      () => normalizeYtDlpInfo(createInfo({ formats: [format] }), VIDEO_ID),
+      { code: "NO_SUPPORTED_FORMATS" }
+    );
   }
 });
 

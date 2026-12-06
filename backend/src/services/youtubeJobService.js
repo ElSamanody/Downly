@@ -8,10 +8,11 @@ const {
   expireAnalyses,
   getAnalysis,
   getAnalysisVideoUrl,
+  isValidYtDlpFormatSelector,
   resolveFormatSelection,
-  validateYouTubeUrl,
 } = require("./youtubeAnalysisService");
-const { downloadYouTubeFormat, extractYouTubeInfo } = require("./ytDlpService");
+const { validateYouTubeUrl } = require("../utils/platformUrl");
+const { downloadMediaFormat, extractMediaInfo } = require("./ytDlpService");
 const { MediaError } = require("../utils/mediaErrors");
 const {
   cleanupExpiredWorkspaces,
@@ -351,8 +352,8 @@ async function findDownloadOutput(workspace, printedPath) {
 
 function createYouTubeJobService(options = {}) {
   const config = options.config;
-  const extractInfo = options.extractInfo || extractYouTubeInfo;
-  const downloadFormat = options.downloadFormat || downloadYouTubeFormat;
+  const extractInfo = options.extractInfo || extractMediaInfo;
+  const downloadFormat = options.downloadFormat || downloadMediaFormat;
   const probe = options.probeMedia || probeMedia;
   const mp3Converter = options.convertToMp3 || convertToMp3;
   const mp4Converter = options.convertToMp4 || convertToMp4;
@@ -786,7 +787,7 @@ function createYouTubeJobService(options = {}) {
           outputFormat = "mp3";
         }
         if (
-          !/^[1-9][0-9]{0,5}(?:\+[1-9][0-9]{0,5}|(?:\/[1-9][0-9]{0,5})*)$/.test(selector) ||
+          !isValidYtDlpFormatSelector(selector) ||
           !Number.isFinite(analysis.duration) ||
           analysis.duration > MAX_DURATION_SECONDS ||
           (mode === "video" && (!Number.isInteger(expectedHeight) || expectedHeight <= 0))

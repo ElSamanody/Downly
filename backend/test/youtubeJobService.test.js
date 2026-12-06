@@ -206,6 +206,73 @@ test("registers opaque selections and completes MP4 video and MP3 audio jobs wit
   assert.deepEqual(converted, ["mp3"]);
 });
 
+test("revalidates YouTube URLs through the platform adapter before extraction", async (t) => {
+  const extractedUrls = [];
+  const service = createService({
+    extractInfo: async (url) => {
+      extractedUrls.push(url);
+      return info();
+    },
+  });
+  t.after(async () => {
+    await service.shutdown();
+    await clearAnalysisState();
+  });
+
+  await assert.rejects(
+    service.analyze("https://facebook.com/watch/123"),
+    { code: "UNSUPPORTED_URL" }
+  );
+  assert.deepEqual(extractedUrls, []);
+
+  const analysis = await service.analyze(`https://youtu.be/${VIDEO_ID}`);
+  assert.equal(analysis.platform, "YouTube");
+  assert.deepEqual(extractedUrls, [
+    `https://www.youtube.com/watch?v=${VIDEO_ID}`,
+  ]);
+});
+
+test("resolves opaque selections to safe nonnumeric yt-dlp format IDs", async (t) => {
+  let downloadedSelector;
+  const service = createService({
+    extractInfo: async () => ({
+      ...info(),
+      formats: [
+        {
+          format_id: "hls-video.720",
+          height: 720,
+          vcodec: "avc1",
+          acodec: "none",
+        },
+        {
+          format_id: "audio_128",
+          vcodec: "none",
+          acodec: "opus",
+        },
+      ],
+    }),
+    downloadFormat: async (_url, selector) => {
+      downloadedSelector = selector;
+      throw new MediaError("YOUTUBE_DOWNLOAD_FAILED", "mock download failure");
+    },
+  });
+  t.after(async () => {
+    await service.shutdown();
+    await clearAnalysisState();
+  });
+
+  const analysis = await service.analyze(`https://youtu.be/${VIDEO_ID}`);
+  const created = await service.createJob(
+    analysis.analysisId,
+    "video",
+    analysis.videoOptions[0].formatKey
+  );
+  const completed = await waitForJob(service, created.jobId, ["failed"]);
+
+  assert.equal(downloadedSelector, "hls-video.720+audio_128");
+  assert.equal(completed.status, "failed");
+});
+
 test("keeps compatible MP4 video and genuine MP3 audio without conversion", async (t) => {
   let videoConversions = 0;
   let audioConversions = 0;

@@ -24,12 +24,16 @@ test("API client communicates with the authenticated loopback worker", async (t)
     outputs: { video: { status: "pending" } },
     error: null,
   };
+  const analyzedUrls = [];
   const service = {
-    analyze: async (url) => ({
-      analysisId: "c".repeat(64),
-      title: url,
-      videoOptions: [{ formatKey: "d".repeat(32) }],
-    }),
+    analyze: async (url) => {
+      analyzedUrls.push(url);
+      return {
+        analysisId: "c".repeat(64),
+        title: url,
+        videoOptions: [{ formatKey: "d".repeat(32) }],
+      };
+    },
     createJob: async () => fakeJob,
     getJob: async () => fakeJob,
     cancelJob: async () => ({ ...fakeJob, status: "cancelled" }),
@@ -78,6 +82,39 @@ test("API client communicates with the authenticated loopback worker", async (t)
 
   const analysis = await workerClient.analyze("https://www.youtube.com/watch?v=BaW_jenozKc");
   assert.equal(analysis.analysis.title, "https://www.youtube.com/watch?v=BaW_jenozKc");
+  assert.deepEqual(analyzedUrls, ["https://www.youtube.com/watch?v=BaW_jenozKc"]);
+
+  const workerOrigin = `http://127.0.0.1:${server.address().port}`;
+  const workerHeaders = {
+    "content-type": "application/json",
+    "x-downly-worker-token": TOKEN,
+  };
+  const unsupportedAnalysis = await fetch(`${workerOrigin}/internal/analyze`, {
+    method: "POST",
+    headers: workerHeaders,
+    body: JSON.stringify({ url: "https://facebook.com/watch/123" }),
+  });
+  assert.equal(unsupportedAnalysis.status, 400);
+  assert.deepEqual(await unsupportedAnalysis.json(), {
+    success: false,
+    error: {
+      code: "UNSUPPORTED_URL",
+      message: "Only public YouTube video URLs are supported.",
+    },
+  });
+  assert.deepEqual(analyzedUrls, ["https://www.youtube.com/watch?v=BaW_jenozKc"]);
+
+  const shortLinkAnalysis = await fetch(`${workerOrigin}/internal/analyze`, {
+    method: "POST",
+    headers: workerHeaders,
+    body: JSON.stringify({ url: "https://youtu.be/BaW_jenozKc" }),
+  });
+  assert.equal(shortLinkAnalysis.status, 200);
+  assert.deepEqual(analyzedUrls, [
+    "https://www.youtube.com/watch?v=BaW_jenozKc",
+    "https://www.youtube.com/watch?v=BaW_jenozKc",
+  ]);
+
   const created = await workerClient.createJob("c".repeat(64), "video", "d".repeat(32));
   assert.equal(created.job.jobId, JOB_ID);
   assert.equal((await workerClient.getJob(JOB_ID)).job.status, "queued");

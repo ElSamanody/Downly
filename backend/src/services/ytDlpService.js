@@ -1,6 +1,9 @@
 const path = require("node:path");
 const { runChildProcess } = require("../utils/childProcess");
-const { validateYouTubeUrl } = require("./youtubeAnalysisService");
+const {
+  isValidYtDlpFormatSelector,
+  validateYouTubeUrl,
+} = require("./youtubeAnalysisService");
 const { loadWorkerConfig } = require("../utils/localConfig");
 const { MediaError } = require("../utils/mediaErrors");
 
@@ -8,7 +11,6 @@ const COMMON_ARGS = [
   "--ignore-config",
   "--no-cache-dir",
   "--no-playlist",
-  "--no-warnings",
   "--no-write-info-json",
   "--no-write-thumbnail",
   "--no-write-subs",
@@ -27,9 +29,9 @@ const COMMON_ARGS = [
   "",
   "--downloader",
   "native",
+  "--js-runtimes",
+  `node:${process.execPath}`,
 ];
-const FORMAT_SELECTOR_PATTERN =
-  /^[1-9][0-9]{0,5}(?:\+[1-9][0-9]{0,5}|(?:\/[1-9][0-9]{0,5})*)$/;
 const PROGRESS_PREFIX = "DOWNLY_PROGRESS ";
 
 function ytDlpEnvironment(source = process.env) {
@@ -44,7 +46,7 @@ function ytDlpEnvironment(source = process.env) {
   return env;
 }
 
-function canonicalVideoUrl(input) {
+function canonicalMediaUrl(input) {
   const validated = validateYouTubeUrl(input);
   return validated.url;
 }
@@ -86,6 +88,13 @@ function logPostProcessingDiagnostic(stderr, stage) {
   }
 }
 
+function logYtDlpFailure(error, stage) {
+  const stderr = error && error.diagnostics && error.diagnostics.stderrExcerpt;
+  if (typeof stderr === "string" && stderr.trim()) {
+    console.error("yt-dlp process failed:", { stage, stderr });
+  }
+}
+
 function makeProgressHandler(onProgress) {
   let pending = "";
   return (chunk) => {
@@ -106,9 +115,9 @@ function makeProgressHandler(onProgress) {
   };
 }
 
-async function extractYouTubeInfo(inputUrl, options = {}) {
+async function extractMediaInfo(inputUrl, options = {}) {
   const config = options.config || loadWorkerConfig();
-  const url = canonicalVideoUrl(inputUrl);
+  const url = canonicalMediaUrl(inputUrl);
   let result;
   try {
     result = await runChildProcess(
@@ -131,6 +140,7 @@ async function extractYouTubeInfo(inputUrl, options = {}) {
       }
     );
   } catch (error) {
+    logYtDlpFailure(error, "analysis");
     if (error.code === "PROCESSING_CANCELLED") {
       throw error;
     }
@@ -179,10 +189,10 @@ async function extractYouTubeInfo(inputUrl, options = {}) {
   };
 }
 
-async function downloadYouTubeFormat(inputUrl, selector, workspace, options = {}) {
+async function downloadMediaFormat(inputUrl, selector, workspace, options = {}) {
   const config = options.config || loadWorkerConfig();
-  const url = canonicalVideoUrl(inputUrl);
-  if (typeof selector !== "string" || !FORMAT_SELECTOR_PATTERN.test(selector)) {
+  const url = canonicalMediaUrl(inputUrl);
+  if (!isValidYtDlpFormatSelector(selector)) {
     throw new MediaError("INVALID_FORMAT", "The selected format is invalid.");
   }
   const outputTemplate = path.join(workspace.directory, "download-%(format_id)s.%(ext)s");
@@ -221,6 +231,7 @@ async function downloadYouTubeFormat(inputUrl, selector, workspace, options = {}
       env: ytDlpEnvironment(options.env),
     });
   } catch (error) {
+    logYtDlpFailure(error, "download");
     logPostProcessingDiagnostic(
       error && error.diagnostics && error.diagnostics.stderrExcerpt,
       "failed"
@@ -259,8 +270,13 @@ async function downloadYouTubeFormat(inputUrl, selector, workspace, options = {}
   };
 }
 
+const extractYouTubeInfo = extractMediaInfo;
+const downloadYouTubeFormat = downloadMediaFormat;
+
 module.exports = {
+  downloadMediaFormat,
   downloadYouTubeFormat,
+  extractMediaInfo,
   extractYouTubeInfo,
   ytDlpEnvironment,
 };
