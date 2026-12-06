@@ -2,8 +2,8 @@ const path = require("node:path");
 const { runChildProcess } = require("../utils/childProcess");
 const {
   isValidYtDlpFormatSelector,
-  validateYouTubeUrl,
 } = require("./youtubeAnalysisService");
+const { validateMediaUrl } = require("../utils/platformUrl");
 const { loadWorkerConfig } = require("../utils/localConfig");
 const { MediaError } = require("../utils/mediaErrors");
 
@@ -47,8 +47,7 @@ function ytDlpEnvironment(source = process.env) {
 }
 
 function canonicalMediaUrl(input) {
-  const validated = validateYouTubeUrl(input);
-  return validated.url;
+  return validateMediaUrl(input);
 }
 
 function baseArgs(config) {
@@ -81,17 +80,17 @@ function postProcessingFailureCategory(stderr) {
   return null;
 }
 
-function logPostProcessingDiagnostic(stderr, stage) {
+function logPostProcessingDiagnostic(stderr, stage, platform) {
   const category = postProcessingFailureCategory(stderr);
   if (category) {
-    console.error("YouTube post-processing diagnostic:", { stage, category });
+    console.error(`${platform} post-processing diagnostic:`, { stage, category });
   }
 }
 
-function logYtDlpFailure(error, stage) {
+function logYtDlpFailure(error, stage, platform) {
   const stderr = error && error.diagnostics && error.diagnostics.stderrExcerpt;
   if (typeof stderr === "string" && stderr.trim()) {
-    console.error("yt-dlp process failed:", { stage, stderr });
+    console.error("yt-dlp process failed:", { platform, stage, stderr });
   }
 }
 
@@ -117,7 +116,7 @@ function makeProgressHandler(onProgress) {
 
 async function extractMediaInfo(inputUrl, options = {}) {
   const config = options.config || loadWorkerConfig();
-  const url = canonicalMediaUrl(inputUrl);
+  const validated = canonicalMediaUrl(inputUrl);
   let result;
   try {
     result = await runChildProcess(
@@ -128,7 +127,7 @@ async function extractMediaInfo(inputUrl, options = {}) {
         "--skip-download",
         "--dump-single-json",
         "--",
-        url,
+        validated.url,
       ],
       {
         timeoutMs: options.timeoutMs || config.analysisTimeoutMs,
@@ -140,16 +139,16 @@ async function extractMediaInfo(inputUrl, options = {}) {
       }
     );
   } catch (error) {
-    logYtDlpFailure(error, "analysis");
+    logYtDlpFailure(error, "analysis", validated.platform);
     if (error.code === "PROCESSING_CANCELLED") {
       throw error;
     }
     if (error.code === "PROCESSING_TIMEOUT") {
-      throw new MediaError("ANALYSIS_TIMEOUT", "YouTube analysis exceeded its time limit.");
+      throw new MediaError("ANALYSIS_TIMEOUT", "Media analysis exceeded its time limit.");
     }
     throw new MediaError(
       "YOUTUBE_ANALYSIS_FAILED",
-      "YouTube could not provide analysis data. The video may be unavailable or restricted."
+      "The media is unavailable, private, or unsupported."
     );
   }
 
@@ -157,7 +156,7 @@ async function extractMediaInfo(inputUrl, options = {}) {
   try {
     info = JSON.parse(result.stdout);
   } catch {
-    throw new MediaError("INVALID_ANALYSIS", "YouTube returned invalid analysis metadata.");
+    throw new MediaError("INVALID_ANALYSIS", "The media source returned invalid analysis metadata.");
   }
   if (!info || info._type === "playlist" || Array.isArray(info.entries)) {
     throw new MediaError("UNSUPPORTED_URL", "Playlists are not supported.");
@@ -191,7 +190,7 @@ async function extractMediaInfo(inputUrl, options = {}) {
 
 async function downloadMediaFormat(inputUrl, selector, workspace, options = {}) {
   const config = options.config || loadWorkerConfig();
-  const url = canonicalMediaUrl(inputUrl);
+  const validated = canonicalMediaUrl(inputUrl);
   if (!isValidYtDlpFormatSelector(selector)) {
     throw new MediaError("INVALID_FORMAT", "The selected format is invalid.");
   }
@@ -217,7 +216,7 @@ async function downloadMediaFormat(inputUrl, selector, workspace, options = {}) 
   if (selector.includes("+")) {
     args.push("--merge-output-format", "mkv");
   }
-  args.push("--", url);
+  args.push("--", validated.url);
 
   let result;
   try {
@@ -231,16 +230,17 @@ async function downloadMediaFormat(inputUrl, selector, workspace, options = {}) 
       env: ytDlpEnvironment(options.env),
     });
   } catch (error) {
-    logYtDlpFailure(error, "download");
+    logYtDlpFailure(error, "download", validated.platform);
     logPostProcessingDiagnostic(
       error && error.diagnostics && error.diagnostics.stderrExcerpt,
-      "failed"
+      "failed",
+      validated.platform
     );
     if (error.code === "PROCESSING_CANCELLED") {
       throw error;
     }
     if (error.code === "PROCESSING_TIMEOUT") {
-      throw new MediaError("DOWNLOAD_TIMEOUT", "The YouTube download exceeded its time limit.");
+      throw new MediaError("DOWNLOAD_TIMEOUT", "The media download exceeded its time limit.");
     }
     if (error.code === "OUTPUT_TOO_LARGE" || error.code === "FILE_TOO_LARGE") {
       throw new MediaError("OUTPUT_TOO_LARGE", "The media output exceeds the configured size limit.");
@@ -252,10 +252,10 @@ async function downloadMediaFormat(inputUrl, selector, workspace, options = {}) 
     }
     throw new MediaError(
       "YOUTUBE_DOWNLOAD_FAILED",
-      "YouTube could not provide the selected format. It may be unavailable or restricted."
+      "The media or selected format is unavailable or unsupported."
     );
   }
-  logPostProcessingDiagnostic(result.stderr, "completed");
+  logPostProcessingDiagnostic(result.stderr, "completed", validated.platform);
   const printedPaths = result.stdout
     .split(/\r\n|\n|\r/)
     .map((line) => line.trim())

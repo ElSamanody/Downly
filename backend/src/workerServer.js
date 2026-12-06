@@ -5,8 +5,8 @@ const { pipeline } = require("node:stream/promises");
 const { MediaError } = require("./utils/mediaErrors");
 const { createDownloadDisposition } = require("./utils/safeFilename");
 const { loadWorkerConfig, requireWorkerToken } = require("./utils/localConfig");
-const { createYouTubeJobService } = require("./services/youtubeJobService");
-const { validateYouTubeUrl } = require("./utils/platformUrl");
+const { createMediaJobService } = require("./services/youtubeJobService");
+const { validateMediaUrl } = require("./utils/platformUrl");
 
 function isLoopback(address) {
   return (
@@ -28,6 +28,9 @@ function errorStatus(code) {
   }
   if (code === "OUTPUT_TOO_LARGE" || code === "WORKSPACE_LIMIT") {
     return 413;
+  }
+  if (code === "INVALID_ANALYSIS" || code === "DURATION_UNAVAILABLE" || code === "NO_SUPPORTED_FORMATS") {
+    return 422;
   }
   if (code === "ANALYSIS_TIMEOUT" || code === "DOWNLOAD_TIMEOUT" || code === "PROCESSING_TIMEOUT") {
     return 504;
@@ -53,7 +56,7 @@ function exactObject(body, keys) {
 
 function createWorkerApp(options = {}) {
   const config = options.config || loadWorkerConfig();
-  const service = options.service || createYouTubeJobService({ config });
+  const service = options.service || createMediaJobService({ config });
   const app = express();
 
   app.use(express.json({ limit: "16kb" }));
@@ -80,7 +83,7 @@ function createWorkerApp(options = {}) {
     if (!exactObject(req.body, ["url"]) || typeof req.body.url !== "string") {
       return res.status(400).json({
         success: false,
-        error: { code: "INVALID_REQUEST", message: "Provide a YouTube video URL." },
+        error: { code: "INVALID_REQUEST", message: "Provide a video URL." },
       });
     }
     const controller = new AbortController();
@@ -90,7 +93,7 @@ function createWorkerApp(options = {}) {
       }
     });
     try {
-      const validated = validateYouTubeUrl(req.body.url);
+      const validated = validateMediaUrl(req.body.url);
       return res.status(200).json({
         success: true,
         analysis: await service.analyze(validated.url, controller.signal),

@@ -27,6 +27,41 @@ test("accepts the normalized public analysis response shape", () => {
   assert.equal(validateAnalysisResponse(payload), payload);
 });
 
+test("accepts a null duration when yt-dlp does not provide one", () => {
+  const payload = { ...createAnalysis(), duration: null };
+  assert.equal(validateAnalysisResponse(payload), payload);
+});
+
+test("accepts supported platforms with only their adapter-approved thumbnail hosts", () => {
+  const thumbnails = {
+    YouTube: "https://i.ytimg.com/video.jpg",
+    TikTok: "https://p16-sign.tiktokcdn-us.com/video.jpg",
+    Instagram: "https://scontent.cdninstagram.com/video.jpg",
+    Facebook: "https://scontent.fbcdn.net/video.jpg",
+    X: "https://pbs.twimg.com/video.jpg",
+  };
+  for (const [platform, thumbnail] of Object.entries(thumbnails)) {
+    const payload = { ...createAnalysis(), platform, thumbnail };
+    assert.equal(validateAnalysisResponse(payload), payload, platform);
+  }
+  for (const [platform, thumbnail] of [
+    ["TikTok", "https://ytimg.com/video.jpg"],
+    ["Instagram", "https://twimg.com/video.jpg"],
+    ["Facebook", "https://lookaside.fbsbx.com/video.jpg"],
+    ["X", "https://fbcdn.net/video.jpg"],
+  ]) {
+    assert.throws(
+      () => validateAnalysisResponse({ ...createAnalysis(), platform, thumbnail }),
+      { code: "INVALID_RESPONSE" },
+      `${platform} must reject ${thumbnail}`
+    );
+  }
+  assert.throws(
+    () => validateAnalysisResponse({ ...createAnalysis(), platform: "__proto__" }),
+    { code: "INVALID_RESPONSE" }
+  );
+});
+
 test("rejects analysis responses with missing required fields", () => {
   for (const field of [
     "analysisId",
@@ -50,6 +85,7 @@ test("rejects malformed option data and raw selector fields", () => {
   const malformedResponses = [
     { ...createAnalysis(), analysisId: "not-an-analysis-id" },
     { ...createAnalysis(), duration: "120" },
+    { ...createAnalysis(), duration: 2 * 60 * 60 + 1 },
     {
       ...createAnalysis(),
       videoOptions: [{ formatKey: "bad", height: 1080, label: "1080p" }],

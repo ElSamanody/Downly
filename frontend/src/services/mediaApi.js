@@ -133,7 +133,15 @@ function hasExactKeys(value, keys) {
   );
 }
 
-function isSafeThumbnail(value) {
+const THUMBNAIL_HOSTS_BY_PLATFORM = {
+  YouTube: ["ytimg.com", "ggpht.com"],
+  TikTok: ["tiktokcdn.com", "tiktokcdn-us.com", "tiktokcdn-eu.com", "ibyteimg.com"],
+  Instagram: ["cdninstagram.com", "fbcdn.net"],
+  Facebook: ["fbcdn.net"],
+  X: ["twimg.com"],
+};
+
+function isSafeThumbnail(value, platform) {
   if (value === null) {
     return true;
   }
@@ -144,15 +152,20 @@ function isSafeThumbnail(value) {
   try {
     const url = new URL(value);
     const hostname = url.hostname.toLowerCase();
+    const trustedHosts = Object.prototype.hasOwnProperty.call(
+      THUMBNAIL_HOSTS_BY_PLATFORM,
+      platform
+    )
+      ? THUMBNAIL_HOSTS_BY_PLATFORM[platform]
+      : [];
     return (
       url.protocol === "https:" &&
       !url.username &&
       !url.password &&
       !url.port &&
-      (hostname === "ytimg.com" ||
-        hostname.endsWith(".ytimg.com") ||
-        hostname === "ggpht.com" ||
-        hostname.endsWith(".ggpht.com"))
+      trustedHosts.some(
+        (host) => hostname === host || hostname.endsWith(`.${host}`)
+      )
     );
   } catch {
     return false;
@@ -197,12 +210,13 @@ export function validateAnalysisResponse(payload) {
     typeof payload.title === "string" &&
     payload.title.trim().length > 0 &&
     payload.title.length <= 300 &&
-    isSafeThumbnail(payload.thumbnail) &&
-    typeof payload.duration === "number" &&
-    Number.isFinite(payload.duration) &&
-    payload.duration > 0 &&
-    payload.duration <= 2 * 60 * 60 &&
-    payload.platform === "YouTube" &&
+    isSafeThumbnail(payload.thumbnail, payload.platform) &&
+    (payload.duration === null ||
+      (typeof payload.duration === "number" &&
+        Number.isFinite(payload.duration) &&
+        payload.duration > 0 &&
+        payload.duration <= 2 * 60 * 60)) &&
+    ["YouTube", "TikTok", "Instagram", "Facebook", "X"].includes(payload.platform) &&
     Array.isArray(payload.videoOptions) &&
     payload.videoOptions.every(isVideoOption) &&
     Array.isArray(payload.audioOptions) &&
@@ -290,7 +304,7 @@ export function validateJobResponse(payload) {
 export async function analyzeMedia(url, signal) {
   if (typeof url !== "string" || !url.trim()) {
     throw new MediaApiError(
-      { code: "INVALID_REQUEST", message: "Provide a YouTube video URL." },
+      { code: "INVALID_REQUEST", message: "Provide a video URL." },
       null
     );
   }

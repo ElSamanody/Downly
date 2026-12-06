@@ -2,7 +2,7 @@
 const express = require("express");
 const router = express.Router();
 
-const { validateYouTubeUrl } = require("../utils/platformUrl");
+const { validateMediaUrl } = require("../utils/platformUrl");
 const { MediaError } = require("../utils/mediaErrors");
 const workerClient = require("../services/workerClient");
 
@@ -22,7 +22,11 @@ function statusFor(error) {
   if (error.code === "WORKER_INVALID_RESPONSE") {
     return 502;
   }
-  if (error.code === "INVALID_ANALYSIS" || error.code === "NO_SUPPORTED_FORMATS") {
+  if (
+    error.code === "INVALID_ANALYSIS" ||
+    error.code === "DURATION_UNAVAILABLE" ||
+    error.code === "NO_SUPPORTED_FORMATS"
+  ) {
     return 422;
   }
   return 400;
@@ -39,13 +43,13 @@ router.post("/", async (req, res, next) => {
   ) {
     return res.status(400).json({
       success: false,
-      error: { code: "INVALID_REQUEST", message: "Provide a YouTube video URL." },
+      error: { code: "INVALID_REQUEST", message: "Provide a video URL." },
     });
   }
 
   let validated;
   try {
-    validated = validateYouTubeUrl(body.url.trim());
+    validated = validateMediaUrl(body.url.trim());
   } catch (error) {
     if (!(error instanceof MediaError)) {
       return next(error);

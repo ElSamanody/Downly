@@ -5,10 +5,11 @@ const {
   createAnalysis,
   expireAnalyses,
   getAnalysis,
+  getAnalysisMediaUrl,
   normalizeYtDlpInfo,
   resolveFormatSelection,
-  validateYouTubeUrl,
 } = require("../src/services/youtubeAnalysisService");
+const { validateMediaUrl } = require("../src/utils/platformUrl");
 
 const VIDEO_ID = "BaW_jenozKc";
 
@@ -67,19 +68,28 @@ function createInfo(overrides = {}) {
   };
 }
 
-test("validates and canonicalizes public YouTube video URLs only", () => {
+test("validates and canonicalizes supported platform URLs", () => {
   for (const url of [
     `https://www.youtube.com/watch?v=${VIDEO_ID}&list=playlist`,
     `https://youtu.be/${VIDEO_ID}`,
     `https://m.youtube.com/shorts/${VIDEO_ID}`,
     `https://music.youtube.com/live/${VIDEO_ID}`,
   ]) {
-    assert.deepEqual(validateYouTubeUrl(url), {
-      videoId: VIDEO_ID,
+    assert.deepEqual(validateMediaUrl(url), {
+      platform: "YouTube",
+      mediaId: VIDEO_ID,
       url: `https://www.youtube.com/watch?v=${VIDEO_ID}`,
     });
   }
 
+  assert.deepEqual(
+    validateMediaUrl("https://www.tiktok.com/@sample/video/6742501081818877190"),
+    {
+      platform: "TikTok",
+      mediaId: "6742501081818877190",
+      url: "https://www.tiktok.com/@sample/video/6742501081818877190",
+    }
+  );
   for (const url of [
     "not a URL",
     "file:///C:/private/video.mp4",
@@ -88,11 +98,102 @@ test("validates and canonicalizes public YouTube video URLs only", () => {
     `https://www.youtube.com:8443/watch?v=${VIDEO_ID}`,
     "https://www.youtube.com/playlist?list=playlist",
     "https://youtu.be/short",
+    "https://fb.watch/abc",
   ]) {
-    assert.throws(() => validateYouTubeUrl(url), (error) =>
-      ["INVALID_URL", "UNSUPPORTED_URL"].includes(error.code)
-    );
+    assert.throws(() => validateMediaUrl(url), {
+      code: "UNSUPPORTED_URL",
+      message: "This link is not supported. Supported: YouTube, TikTok, Instagram, Facebook, X.",
+    });
   }
+});
+
+test("normalizes an adapter identity, safe thumbnail, and combined-source MP3 fallback", () => {
+  const info = {
+    extractor_key: "TikTok",
+    id: "6742501081818877190",
+    title: "Public TikTok",
+    thumbnail: "https://p16-sign.tiktokcdn-us.com/video.jpg",
+    duration: 27,
+    formats: [
+      {
+        format_id: "play_addr",
+        height: 720,
+        vcodec: "h264",
+        acodec: "aac",
+        tbr: 1200,
+      },
+    ],
+  };
+  const normalized = normalizeYtDlpInfo(info, info.id, "TikTok");
+  assert.equal(normalized.platform, "TikTok");
+  assert.equal(normalized.thumbnail, info.thumbnail);
+  assert.deepEqual(normalized.audioOptions, [
+    { format: "mp3", label: "MP3", sourceFormatIds: ["play_addr"] },
+  ]);
+  assert.equal(normalized.videoOptions[0].selector, "play_addr");
+
+  const now = Date.now();
+  const analysis = createAnalysis(
+    info,
+    info.id,
+    "TikTok",
+    `https://www.tiktok.com/@sample/video/${info.id}`,
+    now
+  );
+  try {
+    assert.equal(analysis.platform, "TikTok");
+    assert.equal(
+      getAnalysisMediaUrl(analysis.analysisId, now),
+      `https://www.tiktok.com/@sample/video/${info.id}`
+    );
+    assert.deepEqual(
+      resolveFormatSelection(analysis.analysisId, "audio", analysis.audioOptions[0].formatKey, now)
+        .format.sourceFormatIds,
+      ["play_addr"]
+    );
+  } finally {
+    expireAnalyses(now + ANALYSIS_TTL_MS + 1);
+  }
+});
+
+test("accepts X status identity mismatch and normalizes missing duration to null", () => {
+  const xInfo = {
+    extractor_key: "Twitter",
+    id: "1577855447914409984",
+    title: "Public X status",
+    duration: 60,
+    formats: [
+      {
+        format_id: "hls-720p",
+        height: 720,
+        vcodec: "h264",
+        acodec: "aac",
+      },
+    ],
+  };
+  assert.equal(
+    normalizeYtDlpInfo(xInfo, "1577855540407197696", "X").platform,
+    "X"
+  );
+  assert.throws(
+    () =>
+      normalizeYtDlpInfo(
+        { ...xInfo, extractor_key: "TwitterBroadcast" },
+        "1577855540407197696",
+        "X"
+      ),
+    { code: "INVALID_ANALYSIS" }
+  );
+  const instagramInfo = {
+    ...xInfo,
+    extractor_key: "Instagram",
+    id: "Chunk8-jurw",
+    duration: undefined,
+  };
+  assert.equal(
+    normalizeYtDlpInfo(instagramInfo, instagramInfo.id, "Instagram").duration,
+    null
+  );
 });
 
 test("normalizes fixture metadata and only real, non-DRM available formats", () => {
@@ -221,7 +322,7 @@ test("expires analyses and rejects malformed or unsupported extractor metadata",
   }
 });
 
-test("rejects missing and invalid durations and enforces the two-hour limit", () => {
+test("normalizes missing and invalid durations to null and enforces the two-hour limit", () => {
   const invalidDurations = [undefined, null, "125", Number.NaN, Number.POSITIVE_INFINITY, 0, -1];
   for (const duration of invalidDurations) {
     const info = createInfo();
@@ -230,10 +331,7 @@ test("rejects missing and invalid durations and enforces the two-hour limit", ()
     } else {
       info.duration = duration;
     }
-    assert.throws(
-      () => normalizeYtDlpInfo(info, VIDEO_ID),
-      { code: "INVALID_ANALYSIS" }
-    );
+    assert.equal(normalizeYtDlpInfo(info, VIDEO_ID).duration, null);
   }
 
   assert.throws(

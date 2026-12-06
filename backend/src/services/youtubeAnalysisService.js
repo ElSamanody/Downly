@@ -1,9 +1,6 @@
 const crypto = require("node:crypto");
 const { MediaError } = require("../utils/mediaErrors");
-const {
-  getPlatformAdapter,
-  validateYouTubeUrl: validateAdapterYouTubeUrl,
-} = require("../utils/platformUrl");
+const { getPlatformAdapter } = require("../utils/platformUrl");
 
 const ANALYSIS_TTL_MS = 15 * 60 * 1000;
 const MAX_ANALYSES = 500;
@@ -38,10 +35,6 @@ function mediaError(code, message) {
   return new MediaError(code, message);
 }
 
-function validateYouTubeUrl(input) {
-  return validateAdapterYouTubeUrl(input);
-}
-
 function safeText(value, maxLength) {
   if (typeof value !== "string") {
     return null;
@@ -50,8 +43,8 @@ function safeText(value, maxLength) {
   return text && text.length <= maxLength ? text : null;
 }
 
-function safeThumbnail(value) {
-  const adapter = getPlatformAdapter("YouTube");
+function safeThumbnail(value, platform) {
+  const adapter = getPlatformAdapter(platform);
   if (!adapter || !adapter.validateThumbnail(value)) {
     return null;
   }
@@ -134,31 +127,34 @@ function compareVideoFormats(left, right) {
   return (Number(right.fps) || 0) - (Number(left.fps) || 0);
 }
 
-function normalizeYtDlpInfo(info, expectedVideoId) {
-  const adapter = getPlatformAdapter("YouTube");
+function normalizeYtDlpInfo(info, expectedMediaId, platform = "YouTube") {
+  const adapter = getPlatformAdapter(platform);
   if (
     !adapter ||
-    !adapter.validateMediaIdentity(info, expectedVideoId) ||
+    !adapter.validateMediaIdentity(info, expectedMediaId) ||
     !Array.isArray(info.formats)
   ) {
-    throw mediaError("INVALID_ANALYSIS", "The YouTube analysis result is invalid.");
+    throw mediaError("INVALID_ANALYSIS", "The media analysis result is invalid.");
   }
 
   const title = safeText(info.title, 300);
   if (!title) {
-    throw mediaError("INVALID_ANALYSIS", "The YouTube analysis result is invalid.");
+    throw mediaError("INVALID_ANALYSIS", "The media analysis result is invalid.");
   }
 
-  const duration = info.duration;
-  if (typeof duration !== "number" || !Number.isFinite(duration) || duration <= 0) {
-    throw mediaError("INVALID_ANALYSIS", "The YouTube analysis result is invalid.");
-  }
-  if (duration > MAX_DURATION_SECONDS) {
-    throw mediaError("DURATION_LIMIT", "The video exceeds the 2-hour limit.");
+  const duration =
+    typeof info.duration === "number" &&
+    Number.isFinite(info.duration) &&
+    info.duration > 0
+      ? info.duration
+      : null;
+  if (duration !== null && duration > MAX_DURATION_SECONDS) {
+    throw mediaError("DURATION_LIMIT", "The media exceeds the 2-hour limit.");
   }
 
   const videoByHeight = new Map();
   const audioFormats = new Map();
+  const combinedAudioFormats = new Map();
   for (const format of info.formats) {
     if (
       !format ||
@@ -182,6 +178,13 @@ function normalizeYtDlpInfo(info, expectedVideoId) {
     const hasAudio = audioStatus === "supported";
     if (hasAudio && !hasVideo) {
       audioFormats.set(format.format_id, {
+        formatId: format.format_id,
+        codec: format.acodec,
+        tbr: Number.isFinite(format.tbr) && format.tbr > 0 ? format.tbr : 0,
+      });
+    }
+    if (hasAudio && hasVideo) {
+      combinedAudioFormats.set(format.format_id, {
         formatId: format.format_id,
         codec: format.acodec,
         tbr: Number.isFinite(format.tbr) && format.tbr > 0 ? format.tbr : 0,
@@ -240,7 +243,15 @@ function normalizeYtDlpInfo(info, expectedVideoId) {
       }];
     });
 
-  const audioSourceFormatIds = orderedAudioFormats
+  const audioSourceFormats =
+    orderedAudioFormats.length > 0
+      ? orderedAudioFormats
+      : platform === "YouTube"
+        ? []
+        : Array.from(combinedAudioFormats.values())
+            .sort((left, right) => right.tbr - left.tbr)
+            .slice(0, 1);
+  const audioSourceFormatIds = audioSourceFormats
     .slice(0, MAX_SELECTOR_FORMAT_IDS)
     .map(({ formatId }) => formatId);
   const audioOptions =
@@ -261,9 +272,9 @@ function normalizeYtDlpInfo(info, expectedVideoId) {
 
   return {
     title,
-    thumbnail: safeThumbnail(info.thumbnail),
+    thumbnail: safeThumbnail(info.thumbnail, platform),
     duration,
-    platform: "YouTube",
+    platform,
     videoOptions,
     audioOptions,
   };
@@ -293,13 +304,31 @@ function expireAnalyses(now = Date.now()) {
   return removed;
 }
 
-function createAnalysis(info, expectedVideoId, now = Date.now()) {
+function createAnalysis(
+  info,
+  expectedMediaId,
+  platformOrNow = "YouTube",
+  mediaUrl,
+  now = Date.now()
+) {
+  const platform = typeof platformOrNow === "string" ? platformOrNow : "YouTube";
+  if (typeof platformOrNow === "number") {
+    now = platformOrNow;
+  }
   expireAnalyses(now);
   if (analyses.size >= MAX_ANALYSES) {
     throw mediaError("ANALYSIS_CAPACITY", "Analysis capacity is full. Try again later.");
   }
 
-  const normalized = normalizeYtDlpInfo(info, expectedVideoId);
+  const normalized = normalizeYtDlpInfo(info, expectedMediaId, platform);
+  const validatedMediaUrl =
+    mediaUrl ||
+    (platform === "YouTube"
+      ? `https://www.youtube.com/watch?v=${expectedMediaId}`
+      : null);
+  if (typeof validatedMediaUrl !== "string") {
+    throw mediaError("INVALID_ANALYSIS", "The media analysis result is invalid.");
+  }
   const analysisId = crypto.randomBytes(32).toString("hex");
   const formats = new Map();
   const videoOptions = normalized.videoOptions.map(({ selector, ...option }) => {
@@ -315,7 +344,8 @@ function createAnalysis(info, expectedVideoId, now = Date.now()) {
 
   const record = {
     analysisId,
-    videoId: expectedVideoId,
+    mediaId: expectedMediaId,
+    mediaUrl: validatedMediaUrl,
     title: normalized.title,
     thumbnail: normalized.thumbnail,
     duration: normalized.duration,
@@ -349,10 +379,12 @@ function getAnalysis(analysisId, now = Date.now()) {
   return publicAnalysis(getAnalysisRecord(analysisId, now));
 }
 
-function getAnalysisVideoUrl(analysisId, now = Date.now()) {
+function getAnalysisMediaUrl(analysisId, now = Date.now()) {
   const record = getAnalysisRecord(analysisId, now);
-  return `https://www.youtube.com/watch?v=${record.videoId}`;
+  return record.mediaUrl;
 }
+
+const getAnalysisVideoUrl = getAnalysisMediaUrl;
 
 function resolveFormatSelection(analysisId, mode, formatKey, now = Date.now()) {
   if (mode !== "video" && mode !== "audio") {
@@ -380,9 +412,9 @@ module.exports = {
   createAnalysis,
   expireAnalyses,
   getAnalysis,
+  getAnalysisMediaUrl,
   getAnalysisVideoUrl,
   isValidYtDlpFormatSelector,
   normalizeYtDlpInfo,
   resolveFormatSelection,
-  validateYouTubeUrl,
 };

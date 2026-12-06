@@ -92,14 +92,14 @@ test("API client communicates with the authenticated loopback worker", async (t)
   const unsupportedAnalysis = await fetch(`${workerOrigin}/internal/analyze`, {
     method: "POST",
     headers: workerHeaders,
-    body: JSON.stringify({ url: "https://facebook.com/watch/123" }),
+    body: JSON.stringify({ url: "https://fb.watch/abc" }),
   });
   assert.equal(unsupportedAnalysis.status, 400);
   assert.deepEqual(await unsupportedAnalysis.json(), {
     success: false,
     error: {
       code: "UNSUPPORTED_URL",
-      message: "Only public YouTube video URLs are supported.",
+      message: "This link is not supported. Supported: YouTube, TikTok, Instagram, Facebook, X.",
     },
   });
   assert.deepEqual(analyzedUrls, ["https://www.youtube.com/watch?v=BaW_jenozKc"]);
@@ -113,6 +113,20 @@ test("API client communicates with the authenticated loopback worker", async (t)
   assert.deepEqual(analyzedUrls, [
     "https://www.youtube.com/watch?v=BaW_jenozKc",
     "https://www.youtube.com/watch?v=BaW_jenozKc",
+  ]);
+
+  const tiktokAnalysis = await fetch(`${workerOrigin}/internal/analyze`, {
+    method: "POST",
+    headers: workerHeaders,
+    body: JSON.stringify({
+      url: "https://m.tiktok.com/@sample/video/6742501081818877190?lang=en",
+    }),
+  });
+  assert.equal(tiktokAnalysis.status, 200);
+  assert.deepEqual(analyzedUrls, [
+    "https://www.youtube.com/watch?v=BaW_jenozKc",
+    "https://www.youtube.com/watch?v=BaW_jenozKc",
+    "https://www.tiktok.com/@sample/video/6742501081818877190",
   ]);
 
   const created = await workerClient.createJob("c".repeat(64), "video", "d".repeat(32));

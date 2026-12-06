@@ -424,7 +424,7 @@ test("Hero keeps the URL editable and preserves active and completed job cards",
         analysisId: ANALYSIS_B,
         title: "Current analysis",
         thumbnail: null,
-        duration: 60,
+        duration: null,
         platform: "YouTube",
         videoOptions: [{ formatKey: FORMAT_B, height: 720, label: "720p" }],
         audioOptions: [],
@@ -450,6 +450,7 @@ test("Hero keeps the URL editable and preserves active and completed job cards",
   assert.match(markup, /Still downloading/);
   assert.match(markup, /Finished download/);
   assert.match(markup, /Finished video/);
+  assert.doesNotMatch(markup, /Duration:/);
   assert.match(markup, new RegExp(`/api/media/jobs/${JOB_B}/download\\?format=mp3`));
   assert.match(markup, new RegExp(`/api/media/jobs/${JOB_C}/download\\?format=video`));
   assert.match(markup, /href="http:\/\/127\.0\.0\.1:5000\/api\/media\/jobs\//);

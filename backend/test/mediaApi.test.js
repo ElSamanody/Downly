@@ -182,3 +182,54 @@ test("preserves worker error codes and messages in public API errors", async (t)
     },
   });
 });
+
+test("validates and canonicalizes supported platform URLs before calling the worker", async (t) => {
+  let analyzedUrl;
+  const analysis = { ...analysisFixture(), platform: "TikTok", thumbnail: null };
+  t.mock.method(workerClient, "analyze", async (url) => {
+    analyzedUrl = url;
+    return { success: true, analysis };
+  });
+
+  const baseUrl = await startServer(t);
+
+  const accepted = await postJson(baseUrl, "/api/analyze", {
+    url: "https://m.tiktok.com/@sample/video/6742501081818877190?lang=en",
+  });
+  assert.equal(accepted.status, 200);
+  assert.equal(analyzedUrl, "https://www.tiktok.com/@sample/video/6742501081818877190");
+  assert.equal((await accepted.json()).platform, "TikTok");
+
+  const rejected = await postJson(baseUrl, "/api/analyze", {
+    url: "https://fb.watch/abc",
+  });
+  assert.equal(rejected.status, 400);
+  assert.deepEqual(await rejected.json(), {
+    success: false,
+    error: {
+      code: "UNSUPPORTED_URL",
+      message: "This link is not supported. Supported: YouTube, TikTok, Instagram, Facebook, X.",
+    },
+  });
+});
+
+test("returns a clear client error when a supported platform omits duration", async (t) => {
+  t.mock.method(workerClient, "analyze", async () => {
+    throw new MediaError(
+      "DURATION_UNAVAILABLE",
+      "The media platform did not provide a usable duration."
+    );
+  });
+  const baseUrl = await startServer(t);
+  const response = await postJson(baseUrl, "/api/analyze", {
+    url: "https://www.instagram.com/reel/Chunk8-jurw/",
+  });
+  assert.equal(response.status, 422);
+  assert.deepEqual(await response.json(), {
+    success: false,
+    error: {
+      code: "DURATION_UNAVAILABLE",
+      message: "The media platform did not provide a usable duration.",
+    },
+  });
+});

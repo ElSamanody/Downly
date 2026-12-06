@@ -122,6 +122,38 @@ test("extracts bounded, URL-free YouTube metadata with fixed arguments", async (
   assert.equal("url" in result.formats[0], false);
 });
 
+test("extracts TikTok metadata using its canonical platform URL", async () => {
+  let invocation;
+  const info = {
+    extractor_key: "TikTok",
+    id: "6742501081818877190",
+    title: "Test TikTok",
+    duration: 27,
+    formats: [],
+  };
+  const result = await extractMediaInfo(
+    "https://m.tiktok.com/@sample/video/6742501081818877190?lang=en",
+    {
+      config,
+      spawnImpl(executable, args, options) {
+        invocation = { executable, args, options };
+        return fakeChild((child) => {
+          setImmediate(() => {
+            child.stdout.write(JSON.stringify(info));
+            child.close(0);
+          });
+        });
+      },
+    }
+  );
+  assert.equal(
+    invocation.args.at(-1),
+    "https://www.tiktok.com/@sample/video/6742501081818877190"
+  );
+  assert.equal(result.extractor_key, "TikTok");
+  assert.equal(result.id, "6742501081818877190");
+});
+
 test("downloads only a server-generated selector and reports progress", async () => {
   let invocation;
   const progress = [];
@@ -205,6 +237,35 @@ test("downloads a safe nonnumeric format selector through the generic service", 
   );
 });
 
+test("downloads TikTok through the generic service using the canonical URL", async () => {
+  let invocation;
+  await downloadMediaFormat(
+    "https://m.tiktok.com/@sample/video/6742501081818877190",
+    "play_addr",
+    { directory: "C:\\temp\\workspace" },
+    {
+      config,
+      spawnImpl(executable, args, options) {
+        invocation = { executable, args, options };
+        return fakeChild((child) => {
+          setImmediate(() => {
+            child.stdout.write("C:\\temp\\workspace\\download-play_addr.mp4\n");
+            child.close(0);
+          });
+        });
+      },
+    }
+  );
+  assert.equal(invocation.args.at(-1), "https://www.tiktok.com/@sample/video/6742501081818877190");
+  assert.equal(
+    invocation.args[invocation.args.indexOf("--format") + 1],
+    "play_addr"
+  );
+  const maxFilesizeIndex = invocation.args.indexOf("--max-filesize");
+  assert.notEqual(maxFilesizeIndex, -1);
+  assert.equal(invocation.args[maxFilesizeIndex + 1], "1024");
+});
+
 test("passes configured FFmpeg location as one yt-dlp argument", async () => {
   let invocation;
   const ffmpegLocation = "C:\\Program Files\\FFmpeg\\bin\\ffmpeg.exe";
@@ -266,6 +327,7 @@ test("logs post-processing failure category without stderr paths or URLs", async
     [
       "yt-dlp process failed:",
       {
+        platform: "YouTube",
         stage: "download",
         stderr: "ERROR: Postprocessing: ffmpeg-location [PATH]\n",
       },

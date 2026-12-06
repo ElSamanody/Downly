@@ -47,7 +47,7 @@ function App() {
       heroTitle: "Download videos",
       heroTitleHighlight: "the easy way.",
       subtitle:
-        "One link is all you need. Paste your video URL and let Downly handle the rest.",
+        "Download public videos from YouTube, TikTok, Instagram, Facebook, and X. Paste a link and let Downly handle the rest.",
 
       placeholder: "Paste your video link here...",
       analyze: "Analyze video",
@@ -108,7 +108,7 @@ function App() {
 
       faqTitle: "Downly FAQ",
       faqDescription:
-        "Downly is being built to support authorized video downloads from multiple sources. Not every website supports external downloading.",
+        "Downly supports public videos from YouTube, TikTok, Instagram, Facebook, and X when they are accessible without login or other restrictions. Availability varies by post.",
 
       note: "Only videos you own or are authorized to download.",
 
@@ -130,7 +130,7 @@ function App() {
       heroTitle: "حمّل الفيديوهات",
       heroTitleHighlight: "بكل بساطة.",
       subtitle:
-        "كل ما تحتاجه هو رابط الفيديو. ضعه هنا ودع Downly يتولى الباقي.",
+        "نزّل الفيديوهات العامة من YouTube وTikTok وInstagram وFacebook وX. ضع الرابط هنا ودع Downly يتولى الباقي.",
 
       placeholder: "ضع رابط الفيديو هنا...",
       analyze: "تحليل الفيديو",
@@ -191,7 +191,7 @@ function App() {
 
       faqTitle: "الأسئلة الشائعة",
       faqDescription:
-        "يتم تطوير Downly لدعم تنزيل الفيديوهات المصرح بها من مصادر متعددة. بعض المواقع لا تسمح بالتنزيل الخارجي.",
+        "يدعم Downly الفيديوهات العامة من YouTube وTikTok وInstagram وFacebook وX عندما تكون متاحة دون تسجيل دخول أو قيود أخرى. يختلف توفر المحتوى حسب المنشور.",
 
       note: "استخدم فقط الفيديوهات التي تملكها أو تملك تصريحًا بتنزيلها.",
 

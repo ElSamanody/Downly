@@ -7,11 +7,11 @@ const {
   createAnalysis,
   expireAnalyses,
   getAnalysis,
-  getAnalysisVideoUrl,
+  getAnalysisMediaUrl,
   isValidYtDlpFormatSelector,
   resolveFormatSelection,
 } = require("./youtubeAnalysisService");
-const { validateYouTubeUrl } = require("../utils/platformUrl");
+const { validateMediaUrl } = require("../utils/platformUrl");
 const { downloadMediaFormat, extractMediaInfo } = require("./ytDlpService");
 const { MediaError } = require("../utils/mediaErrors");
 const {
@@ -248,7 +248,7 @@ async function getWorkspaceFileCategories(directory, printedPath = null) {
   };
 }
 
-async function findDownloadOutput(workspace, printedPath) {
+async function findDownloadOutput(workspace, printedPath, platform = "YouTube") {
   const directory = path.resolve(workspace.directory);
   const hasPrintedPath =
     typeof printedPath === "string" && Boolean(printedPath.trim());
@@ -343,14 +343,14 @@ async function findDownloadOutput(workspace, printedPath) {
   if (printedPathDiagnostics) {
     discoveryDetails.printedPathDiagnostics = printedPathDiagnostics;
   }
-  console.info("YouTube media output discovery:", discoveryDetails);
+  console.info(`${platform} media output discovery:`, discoveryDetails);
   if (valid.length !== 1) {
     throw mediaError("INVALID_MEDIA", "The downloaded output could not be validated.");
   }
   return valid[0];
 }
 
-function createYouTubeJobService(options = {}) {
+function createMediaJobService(options = {}) {
   const config = options.config;
   const extractInfo = options.extractInfo || extractMediaInfo;
   const downloadFormat = options.downloadFormat || downloadMediaFormat;
@@ -384,7 +384,7 @@ function createYouTubeJobService(options = {}) {
   let cleanupPromise = null;
   const cleanupTimer = setInterval(() => {
     void expireJobs().catch(() => {
-      console.error("YouTube job expiration cleanup failed.");
+      console.error("Media job expiration cleanup failed.");
     });
   }, 60 * 1000);
   cleanupTimer.unref();
@@ -415,9 +415,9 @@ function createYouTubeJobService(options = {}) {
   }
 
   async function analyze(inputUrl, signal) {
-    const validated = validateYouTubeUrl(inputUrl);
+    const validated = validateMediaUrl(inputUrl);
     const info = await extractInfo(validated.url, { config, signal });
-    return createAnalysis(info, validated.videoId);
+    return createAnalysis(info, validated.mediaId, validated.platform, validated.url);
   }
 
   async function expireJobs(now = Date.now()) {
@@ -449,7 +449,7 @@ function createYouTubeJobService(options = {}) {
   }
 
   async function processJob(job) {
-    const videoUrl = getAnalysisVideoUrl(job.analysisId);
+    const videoUrl = getAnalysisMediaUrl(job.analysisId);
     job.workspace = await workspaceFactory(job.jobId);
     const abortController = new AbortController();
     job.abortController = abortController;
@@ -503,7 +503,7 @@ function createYouTubeJobService(options = {}) {
         }
       } catch (error) {
         console.error(
-          "YouTube media workspace check failed:",
+          `${job.platform} media workspace check failed:`,
           safeProcessingDetails(error, job.stage, monitorOperation)
         );
         monitorError = mediaError("PROCESSING_FAILED", "The media workspace could not be checked.");
@@ -539,7 +539,8 @@ function createYouTubeJobService(options = {}) {
       }
       const downloaded = await findDownloadOutput(
         job.workspace,
-        printedPath || null
+        printedPath || null,
+        job.platform
       );
       if (downloaded.size > maxDownloadBytes) {
         throw mediaError("OUTPUT_TOO_LARGE", "The media output exceeds the configured size limit.");
@@ -564,6 +565,9 @@ function createYouTubeJobService(options = {}) {
 
       let outputPath = downloaded.path;
       let outputFormat = job.outputFormat;
+      const conversionDuration = Number.isFinite(job.duration)
+        ? job.duration
+        : sourceProbe.duration;
       if (job.mode === "video") {
         const alreadyCompatible =
           sourceProbe.video &&
@@ -578,7 +582,7 @@ function createYouTubeJobService(options = {}) {
           await mp4Converter(
             downloaded.path,
             outputPath,
-            job.duration,
+            conversionDuration,
             sourceProbe,
             (progress) => {
               job.progress = progress;
@@ -603,7 +607,7 @@ function createYouTubeJobService(options = {}) {
           await mp3Converter(
             downloaded.path,
             outputPath,
-            job.duration,
+            conversionDuration,
             (progress) => {
               job.progress = progress;
             },
@@ -653,7 +657,7 @@ function createYouTubeJobService(options = {}) {
       const processingError = monitorError || error;
       if (!job.cancelRequested && !job.timedOut) {
         console.error(
-          "YouTube media job processing failed:",
+          `${job.platform} media job processing failed:`,
           safeProcessingDetails(processingError, job.stage)
         );
       }
@@ -666,7 +670,7 @@ function createYouTubeJobService(options = {}) {
       try {
         await cleanupWorkspace(job.workspace);
       } catch {
-        console.error("YouTube media workspace cleanup failed.");
+        console.error(`${job.platform} media workspace cleanup failed.`);
       }
       job.workspace = null;
       job.error = failure;
@@ -677,7 +681,7 @@ function createYouTubeJobService(options = {}) {
         output.status = job.status;
       }
       if (failure.code !== "CANCELLED") {
-        console.error(`YouTube media job failed (${failure.code}).`);
+        console.error(`${job.platform} media job failed (${failure.code}).`);
       }
     } finally {
       clearInterval(monitor);
@@ -699,13 +703,13 @@ function createYouTubeJobService(options = {}) {
       const run = processJob(job)
         .catch(async (error) => {
           console.error(
-            "YouTube media job processing failed:",
+            `${job.platform} media job processing failed:`,
             safeProcessingDetails(error, job.stage)
           );
           try {
             await cleanupWorkspace(job.workspace);
           } catch {
-            console.error("YouTube media workspace cleanup failed.");
+            console.error(`${job.platform} media workspace cleanup failed.`);
           }
           job.workspace = null;
           job.error = { code: "PROCESSING_FAILED", message: "The media job could not be completed." };
@@ -788,8 +792,9 @@ function createYouTubeJobService(options = {}) {
         }
         if (
           !isValidYtDlpFormatSelector(selector) ||
-          !Number.isFinite(analysis.duration) ||
-          analysis.duration > MAX_DURATION_SECONDS ||
+          (analysis.duration !== null &&
+            (!Number.isFinite(analysis.duration) ||
+              analysis.duration > MAX_DURATION_SECONDS)) ||
           (mode === "video" && (!Number.isInteger(expectedHeight) || expectedHeight <= 0))
         ) {
           throw mediaError("INVALID_FORMAT", "The selected format is not available.");
@@ -799,6 +804,7 @@ function createYouTubeJobService(options = {}) {
         const job = {
           jobId,
           analysisId,
+          platform: analysis.platform,
           title: analysis.title,
           mode,
           selector,
@@ -930,4 +936,6 @@ function createYouTubeJobService(options = {}) {
   };
 }
 
-module.exports = { createYouTubeJobService };
+const createYouTubeJobService = createMediaJobService;
+
+module.exports = { createMediaJobService, createYouTubeJobService };

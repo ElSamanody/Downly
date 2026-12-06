@@ -9,7 +9,7 @@ const {
   ANALYSIS_TTL_MS,
   expireAnalyses,
 } = require("../src/services/youtubeAnalysisService");
-const { createYouTubeJobService } = require("../src/services/youtubeJobService");
+const { createMediaJobService } = require("../src/services/youtubeJobService");
 const { MediaError } = require("../src/utils/mediaErrors");
 
 const VIDEO_ID = "BaW_jenozKc";
@@ -46,10 +46,30 @@ function info() {
   };
 }
 
+function tiktokInfo() {
+  return {
+    extractor_key: "TikTok",
+    id: "6742501081818877190",
+    title: "Worker TikTok fixture",
+    thumbnail: "https://p16-sign.tiktokcdn-us.com/video.jpg",
+    duration: 27,
+    formats: [
+      {
+        format_id: "play_addr",
+        ext: "mp4",
+        height: 720,
+        vcodec: "h264",
+        acodec: "aac",
+        tbr: 1200,
+      },
+    ],
+  };
+}
+
 function createService(options = {}) {
   const tempRoot =
     options.tempRoot || fsSync.mkdtempSync(path.join(os.tmpdir(), "downly-yt-test-root-"));
-  const service = createYouTubeJobService({
+  const service = createMediaJobService({
     config: config(options.config),
     tempRoot,
     extractInfo: options.extractInfo || (async () => info()),
@@ -206,12 +226,12 @@ test("registers opaque selections and completes MP4 video and MP3 audio jobs wit
   assert.deepEqual(converted, ["mp3"]);
 });
 
-test("revalidates YouTube URLs through the platform adapter before extraction", async (t) => {
+test("revalidates supported platform URLs before extraction", async (t) => {
   const extractedUrls = [];
   const service = createService({
     extractInfo: async (url) => {
       extractedUrls.push(url);
-      return info();
+      return url.includes("tiktok.com") ? tiktokInfo() : info();
     },
   });
   t.after(async () => {
@@ -220,7 +240,7 @@ test("revalidates YouTube URLs through the platform adapter before extraction", 
   });
 
   await assert.rejects(
-    service.analyze("https://facebook.com/watch/123"),
+    service.analyze("https://fb.watch/abc"),
     { code: "UNSUPPORTED_URL" }
   );
   assert.deepEqual(extractedUrls, []);
@@ -230,6 +250,96 @@ test("revalidates YouTube URLs through the platform adapter before extraction", 
   assert.deepEqual(extractedUrls, [
     `https://www.youtube.com/watch?v=${VIDEO_ID}`,
   ]);
+
+  const tiktokAnalysis = await service.analyze(
+    "https://m.tiktok.com/@sample/video/6742501081818877190?lang=en"
+  );
+  assert.equal(tiktokAnalysis.platform, "TikTok");
+  assert.deepEqual(extractedUrls, [
+    `https://www.youtube.com/watch?v=${VIDEO_ID}`,
+    "https://www.tiktok.com/@sample/video/6742501081818877190",
+  ]);
+});
+
+test("uses the platform URL and combined audio source in a generic media job", async (t) => {
+  const calls = [];
+  t.mock.method(console, "error", (...args) => calls.push(args));
+  let downloadedUrl;
+  let selector;
+  const service = createService({
+    extractInfo: async () => tiktokInfo(),
+    downloadFormat: async (url, formatSelector) => {
+      downloadedUrl = url;
+      selector = formatSelector;
+      throw new MediaError("YOUTUBE_DOWNLOAD_FAILED", "mock download failure");
+    },
+  });
+  t.after(async () => {
+    await service.shutdown();
+    await clearAnalysisState();
+  });
+  const analysis = await service.analyze(
+    "https://www.tiktok.com/@sample/video/6742501081818877190"
+  );
+  const job = await service.createJob(
+    analysis.analysisId,
+    "audio",
+    analysis.audioOptions[0].formatKey
+  );
+  const failed = await waitForJob(service, job.jobId, ["failed"]);
+  assert.equal(failed.status, "failed");
+  assert.equal(
+    downloadedUrl,
+    "https://www.tiktok.com/@sample/video/6742501081818877190"
+  );
+  assert.equal(selector, "play_addr");
+  assert(calls.some(([message]) => message === "TikTok media job processing failed:"));
+});
+
+test("downloads and converts media with a null analysis duration using the probed duration", async (t) => {
+  let conversionDuration;
+  const service = createService({
+    extractInfo: async () => ({ ...tiktokInfo(), duration: undefined }),
+    downloadFormat: async (_url, _selector, workspace) => {
+      const filePath = path.join(workspace.directory, "download-play_addr.mp4");
+      await fs.writeFile(filePath, "mock-source");
+      return { printedPath: filePath };
+    },
+    probeMedia: async (filePath) => {
+      if (filePath.endsWith(".mp3")) {
+        return { duration: 27, container: "mp3", video: null, audio: { codec: "mp3" } };
+      }
+      return {
+        duration: 27,
+        container: "mov,mp4,m4a,3gp,3g2,mj2",
+        filenameMetadata: { majorBrand: "isom" },
+        video: { codec: "h264", height: 720 },
+        audio: { codec: "aac" },
+      };
+    },
+    convertToMp3: async (_input, output, duration) => {
+      conversionDuration = duration;
+      await fs.writeFile(output, "mock-mp3");
+    },
+  });
+  t.after(async () => {
+    await service.shutdown();
+    await clearAnalysisState();
+  });
+
+  const analysis = await service.analyze(
+    "https://www.tiktok.com/@sample/video/6742501081818877190"
+  );
+  assert.equal(analysis.duration, null);
+  const queued = await service.createJob(
+    analysis.analysisId,
+    "audio",
+    analysis.audioOptions[0].formatKey
+  );
+  const completed = await waitForJob(service, queued.jobId, ["completed", "failed"]);
+  assert.equal(completed.status, "completed");
+  assert.equal(completed.outputs.mp3.status, "ready");
+  assert.equal(conversionDuration, 27);
 });
 
 test("resolves opaque selections to safe nonnumeric yt-dlp format IDs", async (t) => {
