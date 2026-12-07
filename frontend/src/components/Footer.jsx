@@ -3,10 +3,9 @@ function Footer({ t }) {
     <footer className="footer">
       <div className="footer-content">
         <a href="#home" className="brand">
-          <span className="brand-icon">D</span>
-          <span>
+          <bdi dir="ltr">
             Downly<span className="brand-dot">.</span>
-          </span>
+          </bdi>
         </a>
 
         <p>{t.footer}</p>

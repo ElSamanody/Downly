@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import "./App.css";
 
 import Navbar from "./components/Navbar";
@@ -31,6 +31,10 @@ function App() {
   } = useMediaJob();
 
   const isArabic = language === "ar";
+
+  useEffect(() => {
+    document.documentElement.lang = language;
+  }, [language]);
 
   function resetAnalysis() {
     clearAnalysis();
@@ -100,15 +104,42 @@ function App() {
       private: "No account required",
 
       supported: "How it works",
+      navHowItWorks: "How it works",
       sectionLabel: "SIMPLE PROCESS",
 
       step1: "Copy the video URL",
       step2: "Paste it into Downly",
       step3: "Check available download options",
+      stepDescription1: "Find and copy the link to a public video.",
+      stepDescription2: "Paste the link into Downly to analyze it.",
+      stepDescription3: "Choose an available format and start downloading.",
+
+      tileFormatLabel: "OUTPUT",
+      tileFormatDescription: "Pick the quality that fits your device.",
+      tilePlatformsLabel: "WORKS WITH",
+      tileNoAccountLabel: "NO ACCOUNT",
+      tileNoAccountText: "Nothing to install. Nothing to sign up for.",
+      platforms: ["YouTube", "TikTok", "Instagram", "Facebook", "X"],
 
       faqTitle: "Downly FAQ",
       faqDescription:
         "Downly supports public videos from YouTube, TikTok, Instagram, Facebook, and X when they are accessible without login or other restrictions. Availability varies by post.",
+      faqEntries: [
+        {
+          question: "Which platforms does Downly support?",
+          answer:
+            "Downly supports accessible public videos from YouTube, TikTok, Instagram, Facebook, and X. Availability varies by post.",
+        },
+        {
+          question: "Do I need an account?",
+          answer: "No. Downly does not require an account or installation.",
+        },
+        {
+          question: "How do I download a video?",
+          answer:
+            "Paste a public video link, analyze it, choose an available format, and start the download.",
+        },
+      ],
 
       note: "Only videos you own or are authorized to download.",
 
@@ -183,15 +214,42 @@ function App() {
       private: "لا يحتاج إلى حساب",
 
       supported: "كيف يعمل الموقع؟",
+      navHowItWorks: "كيف يعمل",
       sectionLabel: "خطوات بسيطة",
 
       step1: "انسخ رابط الفيديو",
       step2: "ضع الرابط في Downly",
       step3: "تحقق من خيارات التنزيل المتاحة",
+      stepDescription1: "ابحث عن رابط فيديو عام وانسخه.",
+      stepDescription2: "ضع الرابط في Downly لتحليله.",
+      stepDescription3: "اختر صيغة متاحة وابدأ التنزيل.",
+
+      tileFormatLabel: "الصيغة",
+      tileFormatDescription: "اختر الجودة المناسبة لجهازك.",
+      tilePlatformsLabel: "يعمل مع",
+      tileNoAccountLabel: "بدون حساب",
+      tileNoAccountText: "لا تثبيت ولا تسجيل. الصق الرابط وابدأ.",
+      platforms: ["يوتيوب", "تيك توك", "إنستجرام", "فيسبوك", "X"],
 
       faqTitle: "الأسئلة الشائعة",
       faqDescription:
         "يدعم Downly الفيديوهات العامة من YouTube وTikTok وInstagram وFacebook وX عندما تكون متاحة دون تسجيل دخول أو قيود أخرى. يختلف توفر المحتوى حسب المنشور.",
+      faqEntries: [
+        {
+          question: "ما المنصات التي يدعمها Downly؟",
+          answer:
+            "يدعم Downly الفيديوهات العامة المتاحة من YouTube وTikTok وInstagram وFacebook وX. يختلف توفر المحتوى حسب المنشور.",
+        },
+        {
+          question: "هل أحتاج إلى حساب؟",
+          answer: "لا، لا يتطلب Downly إنشاء حساب أو تثبيت تطبيق.",
+        },
+        {
+          question: "كيف أنزّل فيديو؟",
+          answer:
+            "ضع رابط فيديو عام، وحلّله، واختر صيغة متاحة، ثم ابدأ التنزيل.",
+        },
+      ],
 
       note: "استخدم فقط الفيديوهات التي تملكها أو تملك تصريحًا بتنزيلها.",
 

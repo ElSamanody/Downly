@@ -1,14 +1,25 @@
 function Card({
+  as: Element = "article",
   className = "",
+  children,
   number,
   icon,
   iconClassName,
   title,
   description,
   variant = "step",
+  ...props
 }) {
   const resolvedIconClassName =
     iconClassName || (variant === "feature" ? "feature-card-icon" : "step-icon");
+
+  if (children !== undefined) {
+    return (
+      <Element className={className} {...props}>
+        {children}
+      </Element>
+    );
+  }
 
   return (
     <article className={className}>

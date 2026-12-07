@@ -1,40 +1,38 @@
-import Card from "../components/Card";
+import FeatureTile from "../components/FeatureTile";
 import SectionTitle from "../components/SectionTitle";
 
 function Features({ t }) {
-  const features = [
-    {
-      icon: "✓",
-      title: t.secure,
-      description: "Download only content you are authorized to access.",
-    },
-    {
-      icon: "⚡",
-      title: t.fast,
-      description: "A simple and straightforward experience.",
-    },
-    {
-      icon: "🔒",
-      title: t.private,
-      description: "No account is required to use Downly.",
-    },
-  ];
-
   return (
     <section className="features-section" id="about">
       <SectionTitle title={t.about} />
 
       <div className="features-grid">
-        {features.map((feature) => (
-          <Card
-            key={feature.title}
-            className="feature-card"
-            icon={feature.icon}
-            title={feature.title}
-            description={feature.description}
-            variant="feature"
-          />
-        ))}
+        <FeatureTile
+          variant="formats"
+          label={t.tileFormatLabel}
+          description={t.tileFormatDescription}
+        >
+          <span dir="ltr">MP4</span>
+          <span className="feature-tile-mp3" dir="ltr">
+            MP3
+          </span>
+        </FeatureTile>
+
+        <FeatureTile variant="platforms" label={t.tilePlatformsLabel}>
+          {t.platforms.map((platform) => (
+            <span key={platform} dir={platform === "X" ? "ltr" : undefined}>
+              {platform}
+            </span>
+          ))}
+        </FeatureTile>
+
+        <FeatureTile
+          variant="account"
+          label={t.tileNoAccountLabel}
+          decoration={<span className="feature-tile-decoration" aria-hidden="true" />}
+        >
+          <p>{t.tileNoAccountText}</p>
+        </FeatureTile>
       </div>
     </section>
   );

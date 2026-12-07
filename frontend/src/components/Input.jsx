@@ -9,8 +9,6 @@ function Input({
 }) {
   return (
     <div className="input-wrapper">
-      <span className="link-icon">↗</span>
-
       <input
         type={type}
         value={value}

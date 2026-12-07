@@ -4,13 +4,19 @@ function Button({
   className = "",
   disabled = false,
   onClick,
+  variant = "default",
+  size = "md",
+  loading = false,
+  ...props
 }) {
   return (
     <button
+      {...props}
       type={type}
-      className={className}
-      disabled={disabled}
+      className={`ui-button ui-button--${variant} ui-button--${size} ${className}`.trim()}
+      disabled={disabled || loading}
       onClick={onClick}
+      aria-busy={loading || undefined}
     >
       {children}
     </button>

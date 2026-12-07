@@ -12,8 +12,9 @@ html {
 body {
   min-width: 320px;
   min-height: 100vh;
-  font-family: Inter, "Segoe UI", Arial, sans-serif;
+  font-family: "Figtree", "Segoe UI", Arial, sans-serif;
   -webkit-font-smoothing: antialiased;
+  letter-spacing: 0;
 }
 
 button,
@@ -21,14 +22,7 @@ input {
   font: inherit;
 }
 
-button:focus-visible,
-a:focus-visible,
-input:focus-visible {
-  outline: 2px solid #9485ff;
-  outline-offset: 3px;
-}
-
 ::selection {
-  background: #7565f6;
-  color: white;
+  background: #1F3FBF;
+  color: #FFFFFF;
 }

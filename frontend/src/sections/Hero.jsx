@@ -1,4 +1,5 @@
 import Button from "../components/Button";
+import Card from "../components/Card";
 import Input from "../components/Input";
 import MediaJobs from "../components/downloader/MediaJobs";
 import OutputSelector from "../components/downloader/OutputSelector";
@@ -86,11 +87,6 @@ function Hero({
 
   return (
     <section className="hero" id="home">
-      <span className="hero-badge">
-        <span className="badge-dot"></span>
-        {t.heroBadge}
-      </span>
-
       <h1>
         {t.heroTitle}
         <br />
@@ -108,9 +104,14 @@ function Hero({
           onClear={handleClear}
         />
 
-        <Button type="submit" className="analyze-button" disabled={!canAnalyze}>
+        <Button
+          type="submit"
+          className="analyze-button"
+          variant="primary"
+          size="lg"
+          disabled={!canAnalyze}
+        >
           {isAnalyzing ? t.analyzing : t.analyze}
-          <span>→</span>
         </Button>
       </form>
 
@@ -130,8 +131,8 @@ function Hero({
       )}
 
       {hasAnalysis && (
-        <>
-          <section className="analysis-summary" aria-live="polite">
+        <Card as="section" className="analysis-card" variant="analysis">
+          <div className="analysis-summary" aria-live="polite">
             {analysis.thumbnail && (
               <img className="analysis-thumbnail" src={analysis.thumbnail} alt="" />
             )}
@@ -144,7 +145,7 @@ function Hero({
                 </p>
               )}
             </div>
-          </section>
+          </div>
 
           <OutputSelector
             mode={mode}
@@ -175,11 +176,13 @@ function Hero({
               <Button
                 type="button"
                 className="analyze-button download-selected-button"
+                variant="download"
+                size="full"
                 disabled={Boolean(submission?.isSubmitting)}
+                loading={Boolean(submission?.isSubmitting)}
                 onClick={handleDownload}
               >
                 {submission?.isSubmitting ? t.downloading : t.downloadSelected}
-                <span>→</span>
               </Button>
               {submission?.error && (
                 <p className="analysis-message invalid" role="alert">
@@ -189,7 +192,7 @@ function Hero({
               )}
             </>
           )}
-        </>
+        </Card>
       )}
 
       <MediaJobs
@@ -230,23 +233,6 @@ function Hero({
       />
 
       <p className="legal-note">{t.note}</p>
-
-      <div className="features">
-        <div className="feature">
-          <span className="feature-icon">✓</span>
-          {t.secure}
-        </div>
-
-        <div className="feature">
-          <span className="feature-icon">⚡</span>
-          {t.fast}
-        </div>
-
-        <div className="feature">
-          <span className="feature-icon">🔒</span>
-          {t.private}
-        </div>
-      </div>
     </section>
   );
 }
