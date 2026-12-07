@@ -53,15 +53,47 @@ function isMp4Container(probed) {
   );
 }
 
-function isValidVideoOutput(probed, expectedHeight) {
+function isValidVideoOutput(probed, expectedHeight, sourceHeight, platform) {
+  const heightMatches =
+    probed &&
+    probed.video &&
+    (probed.video.height === expectedHeight ||
+      (platform !== "YouTube" &&
+        Number.isInteger(sourceHeight) &&
+        sourceHeight > 0 &&
+        sourceHeight <= 8640 &&
+        probed.video.height === sourceHeight));
   return (
     isMp4Container(probed) &&
     probed.video &&
     probed.video.codec === "h264" &&
-    probed.video.height === expectedHeight &&
+    heightMatches &&
     probed.audio &&
     probed.audio.codec === "aac"
   );
+}
+
+function diagnosticContainerNames(value) {
+  if (typeof value !== "string") {
+    return null;
+  }
+  const names = value
+    .split(",")
+    .map((name) => name.trim())
+    .filter((name) => /^[A-Za-z0-9._+-]{1,32}$/.test(name))
+    .slice(0, 16);
+  return names.length > 0 ? names : null;
+}
+
+function logVideoOutputValidationFailure(sourceProbe, outputProbe, expectedHeight) {
+  console.error("Media video output validation failed:", {
+    sourceContainerNames: diagnosticContainerNames(sourceProbe && sourceProbe.container),
+    outputContainerNames: diagnosticContainerNames(outputProbe && outputProbe.container),
+    videoCodec: outputProbe && outputProbe.video ? outputProbe.video.codec : null,
+    audioCodec: outputProbe && outputProbe.audio ? outputProbe.audio.codec : null,
+    probedHeight: outputProbe && outputProbe.video ? outputProbe.video.height : null,
+    expectedHeight: Number.isInteger(expectedHeight) ? expectedHeight : null,
+  });
 }
 
 function isValidMp3Output(probed) {
@@ -636,9 +668,20 @@ function createMediaJobService(options = {}) {
         signal: abortController.signal,
         probePhase: job.mode === "audio" ? "final_mp3" : "final_video",
       });
+      const validVideoOutput =
+        job.mode !== "video" ||
+        isValidVideoOutput(
+          probed,
+          job.expectedHeight,
+          sourceProbe.video && sourceProbe.video.height,
+          job.platform
+        );
+      if (job.mode === "video" && !validVideoOutput) {
+        logVideoOutputValidationFailure(sourceProbe, probed, job.expectedHeight);
+      }
       if (
         probed.duration > MAX_DURATION_SECONDS ||
-        (job.mode === "video" && !isValidVideoOutput(probed, job.expectedHeight)) ||
+        !validVideoOutput ||
         (job.mode === "audio" && !isValidMp3Output(probed))
       ) {
         throw mediaError("INVALID_MEDIA", "The downloaded output is not a supported media file.");

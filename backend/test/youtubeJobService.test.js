@@ -342,6 +342,126 @@ test("downloads and converts media with a null analysis duration using the probe
   assert.equal(conversionDuration, 27);
 });
 
+test("accepts TikTok final height matching the probed source when yt-dlp height differs", async (t) => {
+  let probeCount = 0;
+  let conversionCount = 0;
+  const service = createService({
+    extractInfo: async () => tiktokInfo(),
+    downloadFormat: async (_url, _selector, workspace) => {
+      const filePath = path.join(workspace.directory, "download-play_addr.mp4");
+      await fs.writeFile(filePath, "mock-source");
+      return { printedPath: filePath };
+    },
+    probeMedia: async () => {
+      probeCount += 1;
+      if (probeCount === 1) {
+        return {
+          duration: 27,
+          container: "matroska,webm",
+          filenameMetadata: { majorBrand: null },
+          video: { codec: "h264", height: 1080 },
+          audio: { codec: "aac" },
+        };
+      }
+      return {
+        duration: 27,
+        container: "mov,mp4,m4a,3gp,3g2,mj2",
+        filenameMetadata: { majorBrand: "isom" },
+        video: { codec: "h264", height: 1080 },
+        audio: { codec: "aac" },
+      };
+    },
+    convertToMp4: async (_input, output) => {
+      conversionCount += 1;
+      await fs.writeFile(output, "mock-mp4");
+    },
+  });
+  t.after(async () => {
+    await service.shutdown();
+    await clearAnalysisState();
+  });
+
+  const analysis = await service.analyze(
+    "https://www.tiktok.com/@sample/video/6742501081818877190"
+  );
+  assert.equal(analysis.videoOptions[0].height, 720);
+  const queued = await service.createJob(
+    analysis.analysisId,
+    "video",
+    analysis.videoOptions[0].formatKey
+  );
+  const completed = await waitForJob(service, queued.jobId, ["completed", "failed"]);
+
+  assert.equal(completed.status, "completed");
+  assert.equal(completed.outputs.video.status, "ready");
+  assert.equal(probeCount, 2);
+  assert.equal(conversionCount, 1);
+});
+
+test("keeps YouTube height validation strict and logs only safe output properties", async (t) => {
+  const diagnosticCalls = [];
+  t.mock.method(console, "error", (...args) => diagnosticCalls.push(args));
+  let probeCount = 0;
+  const service = createService({
+    extractInfo: async () => info(),
+    downloadFormat: async (_url, _selector, workspace) => {
+      const filePath = path.join(workspace.directory, "download-video.mkv");
+      await fs.writeFile(filePath, "mock-source");
+      return { printedPath: filePath };
+    },
+    probeMedia: async () => {
+      probeCount += 1;
+      if (probeCount === 1) {
+        return {
+          duration: 60,
+          container: "matroska,webm",
+          video: { codec: "h264", height: 720 },
+          audio: { codec: "aac" },
+        };
+      }
+      return {
+        duration: 60,
+        container: "mov,mp4,m4a,3gp,3g2,mj2",
+        filenameMetadata: { majorBrand: "isom" },
+        video: { codec: "h264", height: 720 },
+        audio: { codec: "aac" },
+      };
+    },
+    convertToMp4: async (_input, output) => {
+      await fs.writeFile(output, "mock-mp4");
+    },
+  });
+  t.after(async () => {
+    await service.shutdown();
+    await clearAnalysisState();
+  });
+
+  const analysis = await service.analyze(`https://www.youtube.com/watch?v=${VIDEO_ID}`);
+  const queued = await service.createJob(
+    analysis.analysisId,
+    "video",
+    analysis.videoOptions[0].formatKey
+  );
+  const failed = await waitForJob(service, queued.jobId, ["completed", "failed"]);
+
+  assert.equal(failed.status, "failed");
+  assert.equal(failed.error.code, "INVALID_MEDIA");
+  const diagnostic = diagnosticCalls.find(
+    ([message]) => message === "Media video output validation failed:"
+  );
+  assert.ok(diagnostic);
+  assert.deepEqual(diagnostic[1], {
+    sourceContainerNames: ["matroska", "webm"],
+    outputContainerNames: ["mov", "mp4", "m4a", "3gp", "3g2", "mj2"],
+    videoCodec: "h264",
+    audioCodec: "aac",
+    probedHeight: 720,
+    expectedHeight: 1080,
+  });
+  assert.equal(JSON.stringify(diagnostic).includes(service.tempRoot), false);
+  assert.equal(JSON.stringify(diagnostic).includes("youtube.com"), false);
+});
+
 test("resolves opaque selections to safe nonnumeric yt-dlp format IDs", async (t) => {
   let downloadedSelector;
   const service = createService({
